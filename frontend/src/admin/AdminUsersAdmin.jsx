@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import { useToast } from "../hooks/use-toast";
-import { Loader2, Plus, Pencil, Trash2, X, ShieldCheck, KeyRound } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, X, ShieldCheck, KeyRound, Eye, EyeOff, RotateCcw, Lock } from "lucide-react";
 
 const AREA_LABELS = {
   "*": "Everything", dashboard: "Dashboard", members: "Members", events: "Events", tickets: "Ticket orders",
@@ -72,15 +72,18 @@ const RolesCard = ({ roles, reload }) => {
   const [saving, setSaving] = useState(false);
   useEffect(() => { apiClient.get("/admin/users/role-options").then((r) => setOpts(r.data)).catch(() => setOpts({ areas: [], event_categories: [] })); }, []);
   const custom = roles.filter((r) => r.custom);
+  const builtIn = roles.filter((r) => !r.custom);
+  const fail = (title) => (e) => toast({ title, description: e.response?.data?.detail || e.message });
   const toggle = (key, v) => setEditing((e) => ({ ...e, [key]: e[key].includes(v) ? e[key].filter((x) => x !== v) : [...e[key], v] }));
   const save = async (ev) => {
     ev.preventDefault();
     setSaving(true);
     try {
       const body = { label: editing.label, areas: editing.areas, event_categories: editing.event_categories };
-      if (editing.id) await apiClient.put(`/admin/users/custom-roles/${editing.id}`, body);
+      if (editing.builtin) await apiClient.put(`/admin/users/builtin-roles/${editing.builtin}`, { ...body, hidden: !!editing.hidden });
+      else if (editing.id) await apiClient.put(`/admin/users/custom-roles/${editing.id}`, body);
       else await apiClient.post("/admin/users/custom-roles", body);
-      toast({ title: editing.id ? "Role updated" : "Role created" });
+      toast({ title: editing.id || editing.builtin ? "Role updated" : "Role created" });
       setEditing(null);
       reload();
     } catch (e) {
@@ -91,18 +94,55 @@ const RolesCard = ({ roles, reload }) => {
     if (!window.confirm(`Delete the role "${r.label}"?`)) return;
     try { await apiClient.delete(`/admin/users/custom-roles/${r.id}`); reload(); } catch (e) { toast({ title: "Can't delete", description: e.response?.data?.detail || e.message }); }
   };
+  const setHidden = async (r, hidden) => {
+    if (hidden && !window.confirm(`Hide "${r.label}"? It won't be offered when adding or editing users. Anyone who already has it keeps it.`)) return;
+    try {
+      await apiClient.put(`/admin/users/builtin-roles/${r.value}`, { label: r.label, areas: r.areas, event_categories: r.event_categories || [], hidden });
+      toast({ title: hidden ? "Role hidden" : "Role shown again" });
+      reload();
+    } catch (e) { fail("Couldn't change it")(e); }
+  };
+  const resetRole = async (r) => {
+    if (!window.confirm(`Put "${r.label}" back to how it came (${r.default_label})? Its name, sections and event limits go back to the original, and it's shown again.`)) return;
+    try { await apiClient.post(`/admin/users/builtin-roles/${r.value}/reset`); toast({ title: "Role reset" }); reload(); } catch (e) { fail("Couldn't reset it")(e); }
+  };
+  const iconBtn = "p-1.5 text-stone-500 hover:text-[#8B1A1A]";
   const box = "inline-flex items-center gap-2 text-sm px-3 py-2 border rounded-md cursor-pointer";
   return (
     <div className="mt-8" data-testid="roles-card">
       <div className="flex items-end justify-between gap-3 flex-wrap mb-3">
         <div>
           <h2 className="font-display text-xl text-stone-900">Roles</h2>
-          <p className="text-sm text-stone-500">Make roles for committees, e.g. <i>Golden Jewels Lead</i>: pick the sections, and limit events to certain categories.</p>
+          <p className="text-sm text-stone-500">Change what each role can open, hide roles you don't use, or make new ones for committees, e.g. <i>Golden Jewels Lead</i>.</p>
         </div>
         <button onClick={() => setEditing({ ...EMPTY_ROLE })} className="inline-flex items-center gap-2 px-4 py-2 border border-[#8B1A1A] text-[#8B1A1A] rounded-md text-sm" data-testid="add-role"><Plus className="w-4 h-4" /> New role</button>
       </div>
+      <h3 className="text-xs uppercase tracking-wider text-stone-500 mb-2">Built-in roles</h3>
+      <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100 mb-6" data-testid="builtin-roles">
+        {builtIn.map((r) => (
+          <div key={r.value} className={`p-4 flex items-start gap-3 ${r.hidden ? "bg-stone-50" : ""}`} data-testid={`role-${r.value}`}>
+            <div className="flex-1 min-w-0">
+              <div className={`font-medium ${r.hidden ? "text-stone-400" : "text-stone-900"}`}>
+                {r.label}
+                {r.hidden && <span className="ml-2 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-200 text-stone-600">Hidden</span>}
+                {r.edited && !r.hidden && <span className="ml-2 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Changed</span>}
+                {r.edited && r.label !== r.default_label && <span className="ml-2 text-xs text-stone-400">was {r.default_label}</span>}
+              </div>
+              <div className="text-xs text-stone-500">{roleSummary(r)}</div>
+            </div>
+            {r.locked ? (
+              <span className="p-1.5 text-stone-400" title="Webmaster always has full access, so someone can always manage the site"><Lock className="w-4 h-4" /></span>
+            ) : (<>
+              <button onClick={() => setEditing({ builtin: r.value, hidden: r.hidden, label: r.label, areas: r.areas, event_categories: r.event_categories || [] })} className={iconBtn} title="Edit" data-testid={`edit-role-${r.value}`}><Pencil className="w-4 h-4" /></button>
+              <button onClick={() => setHidden(r, !r.hidden)} className={iconBtn} title={r.hidden ? "Show again" : "Hide (don't offer this role)"} data-testid={`hide-role-${r.value}`}>{r.hidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}</button>
+              {r.edited && <button onClick={() => resetRole(r)} className={iconBtn} title="Reset to original" data-testid={`reset-role-${r.value}`}><RotateCcw className="w-4 h-4" /></button>}
+            </>)}
+          </div>
+        ))}
+      </div>
+      <h3 className="text-xs uppercase tracking-wider text-stone-500 mb-2">Club roles</h3>
       <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
-        {custom.length === 0 ? <p className="p-5 text-sm text-stone-500">No custom roles yet. The built-in roles (Webmaster, Treasurer, Event Coordinator…) are always available.</p> : custom.map((r) => (
+        {custom.length === 0 ? <p className="p-5 text-sm text-stone-500">No club roles yet. Use New role to make one, e.g. Golden Jewels Lead.</p> : custom.map((r) => (
           <div key={r.value} className="p-4 flex items-start gap-3" data-testid={`role-${r.value}`}>
             <div className="flex-1 min-w-0">
               <div className="font-medium text-stone-900">{r.label}</div>
@@ -114,7 +154,7 @@ const RolesCard = ({ roles, reload }) => {
         ))}
       </div>
       {editing && opts && (
-        <Modal title={editing.id ? "Edit role" : "New role"} onSubmit={save} onClose={() => setEditing(null)}>
+        <Modal title={editing.builtin ? "Edit built-in role" : editing.id ? "Edit role" : "New role"} onSubmit={save} onClose={() => setEditing(null)}>
           <label className="block text-sm">
             <span className="text-xs uppercase tracking-wider text-stone-500">Role name</span>
             <input required value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} placeholder="e.g. Golden Jewels Lead" className="mt-1 w-full px-3 py-2 border border-stone-200 rounded-md" data-testid="role-label" />
@@ -169,7 +209,8 @@ export default function AdminUsersAdmin() {
     e.preventDefault();
     setSaving(true);
     try {
-      const body = { ...editing, password: editing.password || null };
+      const { originalRole, ...rest } = editing;
+      const body = { ...rest, password: editing.password || null };
       if (editing.id) await apiClient.put(`/admin/users/${editing.id}`, body);
       else await apiClient.post("/admin/users", body);
       toast({ title: editing.id ? "User updated" : "User created" });
@@ -214,7 +255,11 @@ export default function AdminUsersAdmin() {
           <h1 className="font-display text-2xl sm:text-3xl text-stone-900">Admin Users</h1>
           <p className="text-stone-500 mt-1 text-sm">Give each EC member and volunteer their own login. Their role decides what they can see.</p>
         </div>
-        <button onClick={() => setEditing({ ...EMPTY })} className="inline-flex items-center gap-2 px-4 py-2 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm" data-testid="add-admin-user">
+        <button onClick={() => {
+          const visible = roles.filter((r) => !r.hidden);
+          const role = visible.some((r) => r.value === EMPTY.role) ? EMPTY.role : (visible[visible.length - 1] || {}).value || "webmaster";
+          setEditing({ ...EMPTY, role });
+        }} className="inline-flex items-center gap-2 px-4 py-2 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm" data-testid="add-admin-user">
           <Plus className="w-4 h-4" /> Add user
         </button>
       </div>
@@ -241,7 +286,7 @@ export default function AdminUsersAdmin() {
                     {u.two_factor && u.username !== me && (
                       <button onClick={() => resetTwoStep(u)} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title="Reset two-step sign-in (lost phone)" data-testid={`reset-2fa-${u.username}`}><KeyRound className="w-4 h-4" /></button>
                     )}
-                    <button onClick={() => setEditing({ ...EMPTY, ...u, password: "" })} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title="Edit"><Pencil className="w-4 h-4" /></button>
+                    <button onClick={() => setEditing({ ...EMPTY, ...u, password: "", originalRole: u.role })} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title="Edit"><Pencil className="w-4 h-4" /></button>
                     {u.username !== me && (
                       <button onClick={() => remove(u)} className="p-1.5 text-stone-500 hover:text-red-600 ml-1" title="Delete"><Trash2 className="w-4 h-4" /></button>
                     )}
@@ -269,7 +314,7 @@ export default function AdminUsersAdmin() {
           <label className="block text-sm">
             <span className="text-xs uppercase tracking-wider text-stone-500">Role</span>
             <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })} className="mt-1 w-full px-3 py-2 border border-stone-200 rounded-md bg-white" data-testid="au-role">
-              <optgroup label="Built-in roles">{builtIn.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</optgroup>
+              <optgroup label="Built-in roles">{builtIn.filter((r) => !r.hidden || r.value === editing.originalRole).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</optgroup>
               {custom.length > 0 && <optgroup label="Club roles">{custom.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</optgroup>}
             </select>
             {selected && <span className="block text-xs text-stone-500 mt-1">Can access: {roleSummary(selected)}</span>}

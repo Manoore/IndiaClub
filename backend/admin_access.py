@@ -10,7 +10,9 @@ from auth import decode_token, hash_password
 from database import db
 from models import gen_id
 
-ROLES = {
+# Built-in roles as shipped. A Webmaster can rename, change or hide any of them except Webmaster
+# (Admin Users > Roles); those changes live in db.role_overrides and are merged into ROLES.
+BUILTIN_DEFAULTS = {
     "webmaster": {"label": "Webmaster", "areas": ["*"]},
     "treasurer": {"label": "Treasurer", "areas": ["dashboard", "members", "tickets", "sponsors", "finance", "reports"]},
     "membership_chair": {"label": "Membership Chair", "areas": ["dashboard", "members", "reports"]},
@@ -19,6 +21,7 @@ ROLES = {
     "communications_lead": {"label": "Communications Lead", "areas": ["dashboard", "content"]},
     "volunteer": {"label": "Volunteer (check-in only)", "areas": ["checkin"]},
 }
+ROLES = {k: {**v, "event_categories": [], "hidden": False, "edited": False} for k, v in BUILTIN_DEFAULTS.items()}
 
 # First matching prefix wins (paths are relative to /api/admin)
 AREA_PREFIXES = [
@@ -89,6 +92,13 @@ ASSIGNABLE_AREAS = ["dashboard", "members", "events", "tickets", "checkin", "spo
 
 
 async def load_custom_roles():
+    overrides = {o["key"]: o async for o in db.role_overrides.find({})}
+    for k, d in BUILTIN_DEFAULTS.items():
+        o = overrides.get(k) if k != "webmaster" else None
+        ROLES[k] = {"label": (o or {}).get("label") or d["label"],
+                    "areas": (o or {}).get("areas") or d["areas"],
+                    "event_categories": (o or {}).get("event_categories") or [],
+                    "hidden": bool((o or {}).get("hidden")), "edited": bool(o)}
     CUSTOM_ROLES.clear()
     async for r in db.admin_roles.find({}):
         CUSTOM_ROLES[r["key"]] = {"label": r["label"], "areas": r.get("areas") or [],
@@ -207,7 +217,9 @@ async def _webmaster_count(exclude_username: Optional[str] = None) -> int:
 
 @router.get("/users/roles")
 async def list_roles():
-    built_in = [{"value": k, "label": v["label"], "areas": v["areas"], "event_categories": [], "custom": False} for k, v in ROLES.items()]
+    built_in = [{"value": k, "label": v["label"], "areas": v["areas"], "event_categories": v.get("event_categories") or [],
+                 "custom": False, "hidden": v.get("hidden", False), "edited": v.get("edited", False),
+                 "locked": k == "webmaster", "default_label": BUILTIN_DEFAULTS[k]["label"]} for k, v in ROLES.items()]
     custom = [{"value": k, "label": v["label"], "areas": v["areas"], "event_categories": v["event_categories"], "custom": True, "id": v["id"]}
               for k, v in sorted(CUSTOM_ROLES.items(), key=lambda kv: kv[1]["label"].lower())]
     return built_in + custom
@@ -271,6 +283,36 @@ async def delete_role(rid: str):
     return {"ok": True}
 
 
+class BuiltinRoleIn(RoleIn):
+    hidden: bool = False
+
+
+def _builtin_key(key: str) -> str:
+    if key not in BUILTIN_DEFAULTS:
+        raise HTTPException(404, "Not a built-in role")
+    if key == "webmaster":
+        raise HTTPException(400, "The Webmaster role can't be changed, so someone can always manage the site")
+    return key
+
+
+@router.put("/users/builtin-roles/{key}")
+async def update_builtin_role(key: str, body: BuiltinRoleIn):
+    _builtin_key(key)
+    d = _clean_role(body)
+    await db.role_overrides.update_one({"key": key}, {"$set": {"key": key, **d, "hidden": body.hidden,
+                                                               "updated_at": datetime.utcnow()}}, upsert=True)
+    await load_custom_roles()
+    return {"ok": True, "role": ROLES[key]}
+
+
+@router.post("/users/builtin-roles/{key}/reset")
+async def reset_builtin_role(key: str):
+    _builtin_key(key)
+    await db.role_overrides.delete_one({"key": key})
+    await load_custom_roles()
+    return {"ok": True, "role": ROLES[key]}
+
+
 @router.get("/users")
 async def list_users():
     return [_public(u) for u in await db.admin_users.find().sort("created_at", 1).to_list(500)]
@@ -280,6 +322,8 @@ async def list_users():
 async def create_user(body: AdminUserIn):
     if not role_exists(body.role):
         raise HTTPException(400, "Unknown role")
+    if ROLES.get(body.role, {}).get("hidden"):
+        raise HTTPException(400, "That role is hidden. Show it again under Roles to give it to someone.")
     if not body.password:
         raise HTTPException(400, "Password is required (8+ characters)")
     username = body.username.strip().lower()
@@ -300,6 +344,8 @@ async def update_user(uid: str, body: AdminUserIn, request: Request):
         raise HTTPException(404, "Not found")
     if not role_exists(body.role):
         raise HTTPException(400, "Unknown role")
+    if body.role != u.get("role") and ROLES.get(body.role, {}).get("hidden"):
+        raise HTTPException(400, "That role is hidden. Show it again under Roles to give it to someone.")
     was_webmaster = (u.get("role") or "webmaster") == "webmaster"
     if was_webmaster and (body.role != "webmaster" or body.disabled) and await _webmaster_count(u["username"]) == 0:
         raise HTTPException(400, "Keep at least one active Webmaster")
