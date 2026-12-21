@@ -30,3 +30,4 @@ reportlab==5.0.1
 qrcode==8.2
 pillow==13.0.0
 pypdfium2==5.15.2
+pyotp==2.12.5

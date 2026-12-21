@@ -5,6 +5,7 @@ import { useToast } from "../hooks/use-toast";
 import { PaymentBadge, PaymentSelect } from "./PaymentStatus";
 import StripeActions from "./StripeActions";
 import { Copy } from "lucide-react";
+import { useAdminAuth } from "../api/AdminAuthContext";
 
 const DuplicateEventButton = ({ row, reload }) => {
   const { toast } = useToast();
@@ -20,8 +21,15 @@ const DuplicateEventButton = ({ row, reload }) => {
   return <button onClick={dup} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title="Duplicate event with its pricing" data-testid={`event-duplicate-${row.id}`}><Copy className="w-4 h-4" /></button>;
 };
 
-export const EventsAdmin = () => (
-  <CrudPage title="Events" description="Manage upcoming and past events." endpoint="events"
+const EVENT_CATEGORIES = ["DIFI", "Diwali", "Rising Stars", "Golden Jewels", "Women's Connect", "Sports", "Picnic", "Other"];
+
+export const EventsAdmin = () => {
+  // A role limited to some categories (e.g. Golden Jewels Lead) only gets those to choose from
+  const { profile } = useAdminAuth();
+  const limited = profile?.event_categories;
+  const categoryOptions = limited?.length ? limited : EVENT_CATEGORIES;
+  return (
+  <CrudPage title="Events" description={limited?.length ? `Manage ${limited.join(", ")} events.` : "Manage upcoming and past events."} endpoint="events"
     extraActions={(row, reload) => <DuplicateEventButton row={row} reload={reload} />}
     columns={[
       { key: "image_url", label: "Image", render: (r) => r.image_url ? <img src={r.image_url} loading="lazy" decoding="async" alt="" className="w-14 h-14 rounded object-cover" /> : <div className="w-14 h-14 bg-stone-100 rounded" /> },
@@ -35,7 +43,7 @@ export const EventsAdmin = () => (
       { key: "_diagnostic", label: "Sales Readiness", type: "diagnostic" },
       { key: "title", label: "Title", type: "text", required: true },
       { key: "slug", label: "Slug (URL-friendly)", type: "text", required: true, hint: "e.g. diwali-2026" },
-      { key: "category", label: "Category", type: "select", required: true, options: ["DIFI", "Diwali", "Rising Stars", "Golden Jewels", "Women's Connect", "Sports", "Picnic", "Other"] },
+      { key: "category", label: "Category", type: "select", required: true, options: categoryOptions },
       { key: "event_format", label: "Format", type: "select", options: ["in_person", "online", "hybrid"], default: "in_person", hint: "in_person · online (Zoom/YouTube) · hybrid (both)" },
       { key: "date", label: "Date (display)", type: "text", required: true, placeholder: "May 17, 2026", hint: "Free-text shown in cards. Use the structured fields below for accurate sorting." },
       { key: "time", label: "Time", type: "text", placeholder: "5:00 PM – 9:00 PM" },
@@ -62,7 +70,8 @@ export const EventsAdmin = () => (
       { key: "registration_open", label: "Registration Open", type: "checkbox", hint: "Allow public registration" },
       { key: "featured", label: "Featured", type: "checkbox", hint: "Show on homepage" },
     ]} />
-);
+  );
+};
 
 export const NewsAdmin = () => (
   <CrudPage title="News & Announcements" endpoint="news"

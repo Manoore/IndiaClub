@@ -95,7 +95,9 @@ export default function AdminLayout({ children }) {
   const nav = useNavigate();
   const { username, profile, can, logout } = useAdminAuth();
   const groups = NAV_GROUPS
-    .map((g) => ({ ...g, items: g.items.filter((it) => !it.area || can(it.area)) }))
+    .map((g) => ({ ...g, items: g.items.filter((it) => (!it.area || can(it.area))
+      // Roles limited to some event categories don't manage the club-wide category pages
+      && !(profile?.event_categories?.length && it.to === "/admin/event-categories")) }))
     .filter((g) => g.items.length);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -211,7 +213,14 @@ export default function AdminLayout({ children }) {
         </header>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
-          {children}
+          {profile?.two_factor?.must_set_up && loc.pathname !== "/admin/settings" ? (
+            // The club requires two-step sign-in; everything else stays locked until it's set up
+            <div className="max-w-xl bg-amber-50 border border-amber-300 rounded-2xl p-7" data-testid="twostep-required">
+              <h1 className="font-display text-2xl text-[#8B1A1A] mb-2">Set up two-step sign-in</h1>
+              <p className="text-stone-700 mb-5">The club now requires two-step sign-in for every admin. It takes about two minutes with an authenticator app on your phone.</p>
+              <Link to="/admin/settings#two-step" className="inline-block px-5 py-2.5 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm font-medium">Set it up now</Link>
+            </div>
+          ) : children}
         </div>
       </main>
     </div>

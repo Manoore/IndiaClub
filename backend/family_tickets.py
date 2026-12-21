@@ -202,6 +202,14 @@ async def admin_check_in(body: CheckInRequest, username: str = Depends(require_a
     if not order:
         raise HTTPException(404, "Ticket not found")
     ticket = next(t for t in order["tickets"] if t["code"] == code)
+    # Roles limited to some event categories can only check people in to those events
+    from admin_access import category_allowed, role_categories
+    me = await db.admin_users.find_one({"username": username}, {"role": 1})
+    cats = role_categories((me or {}).get("role"))
+    if cats:
+        ev = await db.events.find_one({"id": order["event_id"]}, {"category": 1})
+        if not (ev and category_allowed(ev.get("category"), cats)):
+            raise HTTPException(403, "This ticket is for an event your role doesn't manage")
     info = {
         "code": code,
         "attendee_name": ticket.get("attendee_name"),

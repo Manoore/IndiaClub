@@ -39,7 +39,9 @@ from family_tickets import (
     member_router as family_member_router, public_router as tickets_public_router,
     admin_router as family_admin_router, age_on, age_band, new_ticket_code,
 )
-from admin_access import admin_guard, current_admin, ROLES, role_areas, router as admin_users_router
+from admin_access import (admin_guard, current_admin, ROLES, role_areas, role_label, role_categories, category_allowed,
+                          allowed_event_ids, load_custom_roles, router as admin_users_router)
+from admin_security import router as admin_security_router, two_factor_required, status_for, _challenge
 from membership_rules import (LIFETIME_PLAN, FREE_PLAN, add_months, compute_term, family_enabled, paid_member,
                               default_settings, load_plan_rules, family_size, member_ticket_limit)
 from membership_service import (
@@ -118,6 +120,9 @@ async def login(body: LoginRequest, request: Request):
     if not user or user.get("disabled") or not verify_password(body.password, user["password_hash"]):
         record_login_failure(request, body.username)
         raise HTTPException(401, "Invalid credentials")
+    if user.get("totp_enabled"):
+        # Password was right; the 6-digit code comes next (POST /admin/login/2fa)
+        return {"needs_2fa": True, "challenge": _challenge(user["username"]), "username": user["username"]}
     clear_login_failures(request, body.username)
     return {"token": create_token(user["username"]), "username": user["username"]}
 
@@ -126,7 +131,8 @@ async def login(body: LoginRequest, request: Request):
 async def me(user: dict = Depends(current_admin)):
     role = user.get("role") or "webmaster"
     return {"username": user["username"], "name": user.get("name") or "", "role": role,
-            "role_label": ROLES.get(role, {}).get("label", role), "areas": role_areas(role)}
+            "role_label": role_label(role), "areas": role_areas(role), "event_categories": role_categories(role),
+            "two_factor": status_for(user, await two_factor_required())}
 
 
 @api.post("/admin/change-password")
@@ -421,7 +427,9 @@ async def validate_promo_code(event_id: str, body: dict):
 
 # ===================== Files =====================
 @api.post("/files/upload")
-async def upload_file(file: UploadFile = File(...), _: str = Depends(require_admin)):
+async def upload_file(file: UploadFile = File(...), user: dict = Depends(current_admin)):
+    if not user.get("totp_enabled") and await two_factor_required():
+        raise HTTPException(403, "Two-step sign-in is required. Set it up under Settings first.")
     return await _store_upload(file)
 
 
@@ -497,7 +505,8 @@ async def list_events(featured: Optional[bool] = None, limit: Optional[int] = No
 
 @api.get("/events/{id}")
 async def get_event(id: str):
-    e = await db.events.find_one({"id": id})
+    """One event by id, or by its web address name (slug) for the event page."""
+    e = await db.events.find_one({"id": id}) or await db.events.find_one({"slug": id})
     if not e:
         raise HTTPException(404, "Not found")
     return _strip(e)
@@ -759,8 +768,12 @@ COLL_NAMES = {
 # Generic admin CRUD endpoints
 def register_admin_crud(name: str, model_cls, coll: str):
     @admin.get(f"/{name}", name=f"admin_list_{name}")
-    async def list_all():
-        return _strip(await db[coll].find().sort("created_at", -1).to_list(5000))
+    async def list_all(request: Request):
+        items = await db[coll].find().sort("created_at", -1).to_list(5000)
+        if name == "events":
+            cats = role_categories(request.state.admin_user.get("role"))
+            items = [e for e in items if category_allowed(e.get("category"), cats)]
+        return _strip(items)
 
     @admin.get(f"/{name}/{{id}}", name=f"admin_get_{name}")
     async def get_one(id: str):
@@ -774,6 +787,10 @@ def register_admin_crud(name: str, model_cls, coll: str):
         # Validate via model class
         obj = model_cls(**{k: v for k, v in body.items() if v is not None and v != ""})
         d = obj.model_dump()
+        if name == "events":
+            cats = role_categories(request.state.admin_user.get("role"))
+            if not category_allowed(d.get("category"), cats):
+                raise HTTPException(403, "Your role can only create events in: " + ", ".join(cats))
         _validate_admin_write(name, d)
         await db[coll].insert_one(d)
         await _after_admin_write(name)
@@ -791,6 +808,10 @@ def register_admin_crud(name: str, model_cls, coll: str):
             body.pop("id", None)
             body.pop("created_at", None)
         before = await db[coll].find_one({"id": id})
+        if name == "events" and "category" in body:
+            cats = role_categories(request.state.admin_user.get("role"))
+            if not category_allowed(body.get("category"), cats):
+                raise HTTPException(403, "Your role can only use these categories: " + ", ".join(cats))
         if model_cls is not None and name not in ("membership-plans", "sponsorship-plans"):
             # Blank number boxes mean "use the default" rather than storing text where a number belongs
             defaults = model_cls.model_fields
@@ -886,8 +907,13 @@ INBOX_COLLECTIONS = {
 
 def register_inbox(name: str, coll: str):
     @admin.get(f"/{name}", name=f"admin_inbox_{name}")
-    async def list_inbox():
-        return _strip(await db[coll].find().sort("created_at", -1).to_list(2000))
+    async def list_inbox(request: Request):
+        f = {}
+        if coll == "event_registrations":
+            allowed = await allowed_event_ids(request.state.admin_user)
+            if allowed is not None:
+                f["event_id"] = {"$in": list(allowed)}
+        return _strip(await db[coll].find(f).sort("created_at", -1).to_list(2000))
 
     @admin.delete(f"/{name}/{{id}}", name=f"admin_del_inbox_{name}")
     async def delete_one(id: str):
@@ -1023,10 +1049,13 @@ async def admin_update_site_settings(body: SiteSettingsUpdate):
 
 
 @admin.get("/ticket-orders")
-async def admin_list_ticket_orders(event_id: Optional[str] = None, status: Optional[str] = None):
+async def admin_list_ticket_orders(request: Request, event_id: Optional[str] = None, status: Optional[str] = None):
     f = {}
     if event_id: f["event_id"] = event_id
     if status: f["payment_status"] = status
+    allowed = await allowed_event_ids(request.state.admin_user)
+    if allowed is not None:
+        f["event_id"] = {"$in": [event_id] if event_id in allowed else []} if event_id else {"$in": list(allowed)}
     return _strip(await db.ticket_orders.find(f).sort("created_at", -1).to_list(2000))
 
 
@@ -1111,6 +1140,7 @@ async def stats():
 app.include_router(family_member_router)
 app.include_router(tickets_public_router)
 app.include_router(family_admin_router)
+app.include_router(admin_security_router)
 app.include_router(admin_users_router)
 app.include_router(sponsorships_public_router)
 app.include_router(sponsorships_admin_router)
@@ -1229,6 +1259,7 @@ async def run_migrations():
     await seed_legacy_samples()
     await ensure_slugs()
     await ensure_magazine_slugs()
+    await load_custom_roles()
 
 
 _bg_tasks = []

@@ -94,7 +94,9 @@ export default function Home() {
                 return (
                   <div key={e.id} className="card-hover bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col" data-testid={`home-event-${e.slug || e.id}`}>
                     <div className="relative h-48 overflow-hidden">
-                      <img src={e.image_url || "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600"} alt={e.title} className="w-full h-full object-cover hover:scale-105 transition duration-700" />
+                      <Link to={`/event/${e.slug || e.id}`} aria-label={e.title}>
+                        <img src={e.image_url || "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600"} alt={e.title} className="w-full h-full object-cover hover:scale-105 transition duration-700" />
+                      </Link>
                       {e.category && <div className="absolute top-3 left-3 bg-white rounded-md px-2.5 py-1 text-[#8B1A1A] text-xs font-semibold">{e.category}</div>}
                       {hasTickets && (
                         <div className="absolute bottom-3 left-3 bg-[#E07A1F] text-white rounded-md px-2.5 py-1 text-xs font-medium flex items-center gap-1">
@@ -106,7 +108,7 @@ export default function Home() {
                       )}
                     </div>
                     <div className="p-5 flex-1 flex flex-col">
-                      <h3 className="font-display text-xl text-stone-900 mb-2">{e.title}</h3>
+                      <h3 className="font-display text-xl text-stone-900 mb-2"><Link to={`/event/${e.slug || e.id}`} className="hover:text-[#8B1A1A]">{e.title}</Link></h3>
                       <div className="flex items-center gap-3 text-xs text-stone-500 mb-3 flex-wrap">
                         {e.date && <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {e.date}</span>}
                         {e.venue && <span className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {e.venue.split(",")[0]}</span>}

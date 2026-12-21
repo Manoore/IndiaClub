@@ -6,7 +6,9 @@ import { Lock, LogIn } from "lucide-react";
 import Mandala from "../components/Mandala";
 
 export default function AdminLogin() {
-  const { login, isAuthed, loading } = useAdminAuth();
+  const { login, verifyCode, isAuthed, loading } = useAdminAuth();
+  const [challenge, setChallenge] = useState(null);
+  const [code, setCode] = useState("");
   const [u, setU] = useState("");
   const [p, setP] = useState("");
   const [err, setErr] = useState("");
@@ -31,8 +33,15 @@ export default function AdminLogin() {
   const submit = async (e) => {
     e.preventDefault();
     setErr("");
+    if (challenge) {
+      const r = await verifyCode(challenge, code);
+      if (r.ok) nav("/admin");
+      else { setErr(r.error); if (/start again|too long/i.test(r.error || "")) { setChallenge(null); setCode(""); } }
+      return;
+    }
     const r = await login(u, p);
     if (r.ok) nav("/admin");
+    else if (r.needs2fa) setChallenge(r.challenge);
     else setErr(r.error);
   };
 
@@ -49,8 +58,19 @@ export default function AdminLogin() {
           <p className="text-stone-500 text-sm mt-1">India Club of Greater Dayton</p>
         </div>
         <form onSubmit={submit} className="space-y-4">
-          <input data-testid="admin-login-username" required value={u} onChange={(e) => setU(e.target.value)} placeholder="Username" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
-          <input data-testid="admin-login-password" required type="password" value={p} onChange={(e) => setP(e.target.value)} placeholder="Password" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+          {!challenge ? (
+            <>
+              <input data-testid="admin-login-username" required value={u} onChange={(e) => setU(e.target.value)} placeholder="Username" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+              <input data-testid="admin-login-password" required type="password" value={p} onChange={(e) => setP(e.target.value)} placeholder="Password" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+            </>
+          ) : (
+            <div className="space-y-2" data-testid="admin-login-2fa">
+              <p className="text-sm text-stone-600">Open your authenticator app and enter the 6-digit code for <b>India Club Admin</b>.</p>
+              <input autoFocus required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)}
+                placeholder="123456" maxLength={12} className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] text-center text-2xl tracking-[0.4em] font-mono" data-testid="admin-login-code" />
+              <p className="text-xs text-stone-500">Lost your phone? Type one of your backup codes instead. <button type="button" onClick={() => { setChallenge(null); setCode(""); setErr(""); }} className="underline">Start again</button></p>
+            </div>
+          )}
           {err && <div data-testid="admin-login-error" className="text-sm text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-md">{err}</div>}
           {loading && slow && (
             <div data-testid="admin-login-coldstart" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-md">
@@ -58,7 +78,7 @@ export default function AdminLogin() {
             </div>
           )}
           <button data-testid="admin-login-submit" type="submit" disabled={loading} className="w-full py-3.5 bg-[#8B1A1A] hover:bg-[#6f1414] disabled:opacity-70 text-amber-50 rounded-md font-medium flex items-center justify-center gap-2 transition">
-            <LogIn className="w-4 h-4" /> {loading ? "Signing in..." : "Sign In"}
+            <LogIn className="w-4 h-4" /> {loading ? "Signing in..." : challenge ? "Verify code" : "Sign In"}
           </button>
         </form>
       </div>

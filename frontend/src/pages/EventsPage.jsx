@@ -11,11 +11,11 @@ import EventsCalendar, { eventDate, isEventOver } from "../components/EventsCale
 import useMembershipCta from "../components/useMembershipCta";
 
 // Shown when an event has no flyer or its picture link no longer works
-const EVENT_FALLBACK = "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600";
+export const EVENT_FALLBACK = "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600";
 
 // Member / guest / sponsor price summary for the cheapest ticket type
 // The registration period on sale now (display only; the server enforces periods in Eastern time)
-const currentPeriod = (e) => {
+export const currentPeriod = (e) => {
   const now = new Date();
   return (e.price_periods || []).find((p) => (!p.start || new Date(p.start) <= now) && (!p.end || now < new Date(p.end)));
 };
@@ -89,7 +89,9 @@ const EventCard = ({ e, onRegister, onBuyTickets, past = false }) => {
   return (
     <div className="card-hover bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col">
       <div className="relative h-52 overflow-hidden">
-        <img src={e.image_url || e.image || EVENT_FALLBACK} alt={e.title} onError={(ev) => { if (ev.currentTarget.src !== EVENT_FALLBACK) ev.currentTarget.src = EVENT_FALLBACK; }} className="w-full h-full object-cover hover:scale-105 transition duration-700" />
+        <Link to={`/event/${e.slug || e.id}`} aria-label={e.title} data-testid={`event-link-${e.slug || e.id}`}>
+          <img src={e.image_url || e.image || EVENT_FALLBACK} alt={e.title} onError={(ev) => { if (ev.currentTarget.src !== EVENT_FALLBACK) ev.currentTarget.src = EVENT_FALLBACK; }} className="w-full h-full object-cover hover:scale-105 transition duration-700" />
+        </Link>
         <div className="absolute top-3 left-3 bg-white rounded-md px-2.5 py-1 text-[#8B1A1A] text-xs font-semibold">{e.category}</div>
         <div className="absolute top-3 right-3 bg-[#1a0e0a]/85 backdrop-blur text-amber-100 rounded-md px-2.5 py-1.5 text-center">
           <div className="font-display text-lg leading-none">{day}</div>
@@ -102,7 +104,7 @@ const EventCard = ({ e, onRegister, onBuyTickets, past = false }) => {
         )}
       </div>
       <div className="p-5 flex-1 flex flex-col">
-        <h3 className="font-display text-xl text-stone-900 mb-2">{e.title}</h3>
+        <h3 className="font-display text-xl text-stone-900 mb-2"><Link to={`/event/${e.slug || e.id}`} className="hover:text-[#8B1A1A]">{e.title}</Link></h3>
         <div className="flex items-center gap-3 text-xs text-stone-500 mb-3 flex-wrap">
           <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {e.date}</span>
           {e.time && <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {e.time}</span>}

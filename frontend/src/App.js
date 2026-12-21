@@ -13,6 +13,7 @@ import { SiteSettingsProvider } from "./api/SiteSettingsContext";
 import Home from "./pages/Home";
 import AboutPage from "./pages/AboutPage";
 import EventsPage from "./pages/EventsPage";
+import EventPage from "./pages/EventPage";
 import MembershipPage from "./pages/MembershipPage";
 import ProgramsPage from "./pages/ProgramsPage";
 import SponsorshipPage from "./pages/SponsorshipPage";
@@ -76,6 +77,7 @@ function AppRoutes() {
         <Route path="/membership/:sub" element={<MembershipPage />} />
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/:sub" element={<EventsPage />} />
+        <Route path="/event/:slug" element={<EventPage />} />
         <Route path="/programs" element={<ProgramsPage />} />
         <Route path="/programs/:sub" element={<ProgramsPage />} />
         <Route path="/sponsorship" element={<SponsorshipPage />} />

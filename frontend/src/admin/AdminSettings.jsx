@@ -3,6 +3,7 @@ import { apiClient } from "../api/client";
 import { useToast } from "../hooks/use-toast";
 import { Lock } from "lucide-react";
 import { useAdminAuth } from "../api/AdminAuthContext";
+import TwoStepCard from "./TwoStepCard";
 
 export default function AdminSettings() {
   const [form, setForm] = useState({ current_password: "", new_password: "", confirm: "" });
@@ -28,11 +29,12 @@ export default function AdminSettings() {
     }
   };
   return (
-    <div className="max-w-xl">
+    <div className="max-w-xl space-y-6">
       <div className="mb-7">
         <h1 className="font-display text-3xl text-stone-900">Settings</h1>
         <p className="text-stone-500 mt-1">Account: <span className="font-semibold">{username || "—"}</span></p>
       </div>
+      <TwoStepCard />
       <form onSubmit={submit} className="bg-white p-7 rounded-2xl border border-stone-200 space-y-4">
         <div className="flex items-center gap-2 mb-2">
           <Lock className="w-5 h-5 text-[#8B1A1A]" />

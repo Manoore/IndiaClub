@@ -16,13 +16,19 @@ export const AdminAuthProvider = ({ children }) => {
     // eslint-disable-next-line
   }, [token]);
 
+  const signedIn = (data) => {
+    localStorage.setItem("icgd_admin_token", data.token);
+    setToken(data.token);
+    setUsername(data.username);
+  };
+
+  // Step 1: username + password. With two-step sign-in on, the server asks for a code next.
   const login = async (u, p) => {
     setLoading(true);
     try {
       const r = await apiClient.post("/admin/login", { username: u, password: p });
-      localStorage.setItem("icgd_admin_token", r.data.token);
-      setToken(r.data.token);
-      setUsername(r.data.username);
+      if (r.data.needs_2fa) return { ok: false, needs2fa: true, challenge: r.data.challenge };
+      signedIn(r.data);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.response?.data?.detail || "Login failed" };
@@ -30,6 +36,22 @@ export const AdminAuthProvider = ({ children }) => {
       setLoading(false);
     }
   };
+
+  // Step 2: the 6-digit code from the authenticator app (or a backup code)
+  const verifyCode = async (challenge, code) => {
+    setLoading(true);
+    try {
+      const r = await apiClient.post("/admin/login/2fa", { challenge, code });
+      signedIn(r.data);
+      return { ok: true, usedBackup: !!r.data.used_backup_code };
+    } catch (e) {
+      return { ok: false, error: e.response?.data?.detail || "That code didn't work" };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refreshProfile = () => apiClient.get("/admin/me").then((r) => setProfile(r.data)).catch(() => {});
 
   const logout = () => {
     localStorage.removeItem("icgd_admin_token");
@@ -45,7 +67,7 @@ export const AdminAuthProvider = ({ children }) => {
   };
 
   return (
-    <AdminAuthContext.Provider value={{ token, username, profile, can, loading, login, logout, isAuthed: !!token }}>
+    <AdminAuthContext.Provider value={{ token, username, profile, can, loading, login, verifyCode, refreshProfile, logout, isAuthed: !!token }}>
       {children}
     </AdminAuthContext.Provider>
   );

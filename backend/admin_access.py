@@ -1,6 +1,7 @@
 """Role-based admin access: roles, path → area mapping, and admin user management."""
+import re
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -81,8 +82,69 @@ def areas_for_path(path: str, method: str) -> list:
     return ["webmaster-only"]
 
 
+# Roles a Webmaster creates (Admin Users > Roles), e.g. "Golden Jewels Lead": chosen sections, and
+# optionally only events in chosen categories. Kept in memory; reloaded at startup and after every change.
+CUSTOM_ROLES: dict = {}
+ASSIGNABLE_AREAS = ["dashboard", "members", "events", "tickets", "checkin", "sponsors", "finance", "reports", "content"]
+
+
+async def load_custom_roles():
+    CUSTOM_ROLES.clear()
+    async for r in db.admin_roles.find({}):
+        CUSTOM_ROLES[r["key"]] = {"label": r["label"], "areas": r.get("areas") or [],
+                                  "event_categories": r.get("event_categories") or [], "id": r["id"]}
+
+
+def _role(role: Optional[str]) -> dict:
+    if not role:
+        return ROLES["webmaster"]  # accounts created before roles existed
+    return ROLES.get(role) or CUSTOM_ROLES.get(role) or {"label": role, "areas": []}
+
+
+def role_exists(role: Optional[str]) -> bool:
+    return bool(role) and (role in ROLES or role in CUSTOM_ROLES)
+
+
+def role_label(role: Optional[str]) -> str:
+    return _role(role)["label"]
+
+
 def role_areas(role: Optional[str]) -> list:
-    return ROLES.get(role or "webmaster", ROLES["webmaster"])["areas"]
+    return _role(role)["areas"]
+
+
+def role_categories(role: Optional[str]) -> Optional[list]:
+    """Event categories this role is limited to, or None for all events."""
+    cats = _role(role).get("event_categories") or []
+    return cats or None
+
+
+def category_allowed(category: Optional[str], cats: Optional[list]) -> bool:
+    return cats is None or (category or "").strip().lower() in {c.strip().lower() for c in cats}
+
+
+async def allowed_event_ids(user: dict) -> Optional[set]:
+    """Ids of the events this admin may see, or None when the role isn't limited to categories."""
+    cats = role_categories(user.get("role"))
+    if cats is None:
+        return None
+    return {e["id"] async for e in db.events.find({}, {"id": 1, "category": 1}) if category_allowed(e.get("category"), cats)}
+
+
+async def _check_event_scope(rel: str, cats: list, method: str = "GET"):
+    if (rel == "/event-categories" or rel.startswith("/event-categories/")) and method != "GET":
+        raise HTTPException(403, "Your role can't change the club's event categories")
+    m = re.match(r"^/events/([^/]+)", rel)
+    if m and m.group(1) not in ("pricing-preview",):
+        e = await db.events.find_one({"id": m.group(1)}, {"category": 1})
+        if e and not category_allowed(e.get("category"), cats):
+            raise HTTPException(403, "Your role can only manage events in: " + ", ".join(cats))
+    m = re.match(r"^/ticket-orders/([^/]+)", rel)
+    if m:
+        o = await db.ticket_orders.find_one({"id": m.group(1)}, {"event_id": 1})
+        e = await db.events.find_one({"id": (o or {}).get("event_id")}, {"category": 1}) if o else None
+        if o and not (e and category_allowed(e.get("category"), cats)):
+            raise HTTPException(403, "Your role can only manage orders for events in: " + ", ".join(cats))
 
 
 def can(role: Optional[str], *areas: str) -> bool:
@@ -105,8 +167,15 @@ async def current_admin(authorization: Optional[str] = Header(None)) -> dict:
 
 async def admin_guard(request: Request, user: dict = Depends(current_admin)) -> str:
     """Router-level dependency: authenticates and checks the role may use this area."""
+    if not user.get("totp_enabled"):
+        s = await db.admin_security.find_one({"id": "main"}) or {}
+        if s.get("require_2fa"):
+            raise HTTPException(403, "Two-step sign-in is required. Set it up under Settings first.")
     if not can(user["role"], *areas_for_path(request.url.path, request.method)):
-        raise HTTPException(403, f"Your role ({ROLES.get(user['role'], {}).get('label', user['role'])}) can't access this section")
+        raise HTTPException(403, f"Your role ({role_label(user['role'])}) can't access this section")
+    cats = role_categories(user["role"])
+    if cats:
+        await _check_event_scope(request.url.path.split("/api/admin", 1)[-1] or "/", cats, request.method)
     request.state.admin_user = user
     return user["username"]
 
@@ -123,8 +192,12 @@ class AdminUserIn(BaseModel):
     disabled: bool = False
 
 
+_PRIVATE = ("_id", "password_hash", "totp_secret", "totp_pending", "backup_codes")
+
+
 def _public(u: dict) -> dict:
-    return {k: v for k, v in u.items() if k not in ("_id", "password_hash")} | {"role": u.get("role") or "webmaster"}
+    return {k: v for k, v in u.items() if k not in _PRIVATE} | {"role": u.get("role") or "webmaster",
+                                                                  "two_factor": bool(u.get("totp_enabled"))}
 
 
 async def _webmaster_count(exclude_username: Optional[str] = None) -> int:
@@ -134,7 +207,68 @@ async def _webmaster_count(exclude_username: Optional[str] = None) -> int:
 
 @router.get("/users/roles")
 async def list_roles():
-    return [{"value": k, "label": v["label"], "areas": v["areas"]} for k, v in ROLES.items()]
+    built_in = [{"value": k, "label": v["label"], "areas": v["areas"], "event_categories": [], "custom": False} for k, v in ROLES.items()]
+    custom = [{"value": k, "label": v["label"], "areas": v["areas"], "event_categories": v["event_categories"], "custom": True, "id": v["id"]}
+              for k, v in sorted(CUSTOM_ROLES.items(), key=lambda kv: kv[1]["label"].lower())]
+    return built_in + custom
+
+
+class RoleIn(BaseModel):
+    label: str = Field(min_length=2, max_length=60)
+    areas: List[str] = Field(min_length=1)
+    event_categories: List[str] = []
+
+
+def _clean_role(body: RoleIn) -> dict:
+    areas = [a for a in dict.fromkeys(body.areas) if a in ASSIGNABLE_AREAS]
+    if not areas:
+        raise HTTPException(400, "Pick at least one section")
+    cats = [c.strip() for c in dict.fromkeys(body.event_categories) if c and c.strip()]
+    return {"label": body.label.strip(), "areas": areas, "event_categories": cats}
+
+
+@router.get("/users/role-options")
+async def role_options():
+    """Sections and event categories to choose from when making a role."""
+    cats = {c["name"] async for c in db.event_categories.find({}, {"name": 1}) if c.get("name")}
+    cats |= {e["category"] async for e in db.events.find({}, {"category": 1}) if e.get("category")}
+    return {"areas": ASSIGNABLE_AREAS, "event_categories": sorted(cats, key=str.lower)}
+
+
+@router.post("/users/custom-roles")
+async def create_role(body: RoleIn):
+    d = _clean_role(body)
+    base = "custom:" + (re.sub(r"[^a-z0-9]+", "-", d["label"].lower()).strip("-") or "role")
+    key, n = base, 2
+    while key in ROLES or await db.admin_roles.find_one({"key": key}):
+        key, n = f"{base}-{n}", n + 1
+    doc = {"id": gen_id(), "key": key, **d, "created_at": datetime.utcnow()}
+    await db.admin_roles.insert_one(doc)
+    await load_custom_roles()
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+@router.put("/users/custom-roles/{rid}")
+async def update_role(rid: str, body: RoleIn):
+    r = await db.admin_roles.find_one({"id": rid})
+    if not r:
+        raise HTTPException(404, "Not found")
+    await db.admin_roles.update_one({"id": rid}, {"$set": _clean_role(body)})
+    await load_custom_roles()
+    return {k: v for k, v in (await db.admin_roles.find_one({"id": rid})).items() if k != "_id"}
+
+
+@router.delete("/users/custom-roles/{rid}")
+async def delete_role(rid: str):
+    r = await db.admin_roles.find_one({"id": rid})
+    if not r:
+        raise HTTPException(404, "Not found")
+    n = await db.admin_users.count_documents({"role": r["key"]})
+    if n:
+        raise HTTPException(400, f"{n} admin user{'s' if n != 1 else ''} still {'have' if n != 1 else 'has'} this role. Give them another role first.")
+    await db.admin_roles.delete_one({"id": rid})
+    await load_custom_roles()
+    return {"ok": True}
 
 
 @router.get("/users")
@@ -144,7 +278,7 @@ async def list_users():
 
 @router.post("/users")
 async def create_user(body: AdminUserIn):
-    if body.role not in ROLES:
+    if not role_exists(body.role):
         raise HTTPException(400, "Unknown role")
     if not body.password:
         raise HTTPException(400, "Password is required (8+ characters)")
@@ -164,7 +298,7 @@ async def update_user(uid: str, body: AdminUserIn, request: Request):
     u = await db.admin_users.find_one({"id": uid})
     if not u:
         raise HTTPException(404, "Not found")
-    if body.role not in ROLES:
+    if not role_exists(body.role):
         raise HTTPException(400, "Unknown role")
     was_webmaster = (u.get("role") or "webmaster") == "webmaster"
     if was_webmaster and (body.role != "webmaster" or body.disabled) and await _webmaster_count(u["username"]) == 0:
