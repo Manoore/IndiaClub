@@ -4,6 +4,7 @@ import MediaUpload from "./MediaUpload";
 import { PricePeriodsEditor, PeriodPriceGrid, SponsorPerksEditor, PromoCodesEditor, PricingPreview } from "./EventPricingEditors";
 import { apiClient } from "../api/client";
 import { useToast } from "../hooks/use-toast";
+import { ask } from "../components/AskDialog";
 
 
 /**
@@ -59,7 +60,7 @@ export default function CrudPage({ title, description, endpoint, columns, fields
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("Delete this item?")) return;
+    if (!(await ask({ title: "Delete this item?", text: "This can't be undone.", confirm: "Delete", danger: true }))) return;
     try {
       await apiClient.delete(`${url}/${id}`);
       toast({ title: "Deleted" });

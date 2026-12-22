@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useToast } from "../hooks/use-toast";
 import { Loader2, Plus, Pencil, Trash2, X, Gift } from "lucide-react";
+import { ask } from "../components/AskDialog";
 
 const STATE = {
   active: { label: "Active", cls: "bg-green-100 text-green-800" },
@@ -51,7 +52,7 @@ export default function MembershipPromotionsAdmin() {
   };
 
   const remove = async (p) => {
-    if (!window.confirm(`Delete "${p.name}"?`)) return;
+    if (!(await ask({ title: `Delete "${p.name}"?`, text: "This can't be undone.", confirm: "Delete", danger: true }))) return;
     try {
       await apiClient.delete(`/admin/membership-promotions/${p.id}`);
       load();

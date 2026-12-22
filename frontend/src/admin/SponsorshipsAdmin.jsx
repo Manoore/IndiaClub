@@ -5,6 +5,7 @@ import { useToast } from "../hooks/use-toast";
 import { Loader2, FileText, Trash2, RefreshCw, Users } from "lucide-react";
 import { PaymentBadge, PaymentSelect } from "./PaymentStatus";
 import StripeActions from "./StripeActions";
+import { ask } from "../components/AskDialog";
 
 const STATUS_FILTERS = ["all", "pending", "active", "expired", "renewed", "cancelled"];
 const STATUS_CLS = {
@@ -78,7 +79,7 @@ export default function SponsorshipsAdmin() {
 
   const setPayment = async (row, status) => {
     if (status === "refunded" || status === "failed") {
-      if (!window.confirm(`Mark as ${status}? This cancels the sponsorship and hides the sponsor listing.`)) return;
+      if (!(await ask({ title: `Mark as ${status}?`, text: "This cancels the sponsorship and hides the sponsor listing.", confirm: `Mark as ${status}`, danger: true }))) return;
     }
     try {
       const r = await apiClient.post(`/admin/sponsorships/${row.id}/payment`, { status });
@@ -90,7 +91,7 @@ export default function SponsorshipsAdmin() {
   };
 
   const remove = async (row) => {
-    if (!window.confirm(`Delete the sponsorship record for ${row.company}? The sponsor listing is kept.`)) return;
+    if (!(await ask({ title: `Delete the sponsorship record for ${row.company}?`, text: "The sponsor listing is kept.", confirm: "Delete", danger: true }))) return;
     await apiClient.delete(`/admin/sponsorships/${row.id}`);
     load();
   };

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ShieldCheck, XCircle, Loader2, Baby } from "lucide-react";
 import { apiClient } from "../api/client";
 import { useToast } from "../hooks/use-toast";
+import { ask } from "../components/AskDialog";
 
 const TABS = ["pending", "approved", "rejected", "all"];
 const STATUS_C = { pending: "bg-amber-100 text-amber-800", approved: "bg-emerald-100 text-emerald-800", rejected: "bg-rose-100 text-rose-800" };
@@ -22,7 +23,7 @@ export default function FamilyApprovalsAdmin() {
   const review = async (f, action) => {
     let note = "";
     if (action === "reject") {
-      note = window.prompt(`Reason for not verifying ${f.name}? (shown to the member)`, "");
+      note = await ask({ title: `Reject ${f.name}?`, text: "The member will see your reason.", confirm: "Reject", danger: true, input: { label: "Reason", placeholder: "e.g. The date of birth doesn't match our records" } });
       if (note === null) return;
     }
     setBusy(f.id);

@@ -3,6 +3,7 @@ import { Users, Plus, Trash2, Edit3, ShieldCheck, Clock, XCircle, Loader2, Check
 import { apiClient } from "../api/client";
 import { useToast } from "../hooks/use-toast";
 import { useMemberAuth } from "../api/MemberAuthContext";
+import { ask } from "./AskDialog";
 
 const STATUS = {
   approved: { l: "Verified", c: "bg-emerald-50 text-emerald-800 border-emerald-200", I: ShieldCheck },
@@ -89,7 +90,7 @@ function FamilyManager() {
     } finally { setBusy(false); }
   };
   const remove = async (f) => {
-    if (!window.confirm(`Remove ${f.name} from your family group?`)) return;
+    if (!(await ask({ title: `Remove ${f.name} from your family group?`, confirm: "Remove", danger: true }))) return;
     await apiClient.delete(`/members/me/family/${f.id}`);
     toast({ title: "Removed" });
     load();

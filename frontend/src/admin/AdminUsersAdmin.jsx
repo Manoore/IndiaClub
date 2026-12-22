@@ -3,6 +3,7 @@ import { apiClient } from "../api/client";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import { useToast } from "../hooks/use-toast";
 import { Loader2, Plus, Pencil, Trash2, X, ShieldCheck, KeyRound, Eye, EyeOff, RotateCcw, Lock } from "lucide-react";
+import { ask } from "../components/AskDialog";
 
 const AREA_LABELS = {
   "*": "Everything", dashboard: "Dashboard", members: "Members", events: "Events", tickets: "Ticket orders",
@@ -40,7 +41,7 @@ const SecurityCard = () => {
   if (req === null) return null;
   const toggle = async () => {
     const next = !req;
-    if (next && !window.confirm("Require two-step sign-in for every admin? Anyone who hasn't set it up will be asked to before they can use admin.")) return;
+    if (next && !(await ask({ title: "Require two-step sign-in for every admin?", text: "Anyone who hasn't set it up will be asked to before they can use admin.", confirm: "Require it" }))) return;
     setBusy(true);
     try {
       setReq((await apiClient.put("/admin/security", { require_2fa: next })).data.require_2fa);
@@ -92,11 +93,11 @@ const RolesCard = ({ roles, reload }) => {
     } finally { setSaving(false); }
   };
   const remove = async (r) => {
-    if (!window.confirm(`Delete the role "${r.label}"?`)) return;
+    if (!(await ask({ title: `Delete the role "${r.label}"?`, text: "This can't be undone.", confirm: "Delete", danger: true }))) return;
     try { await apiClient.delete(`/admin/users/custom-roles/${r.id}`); reload(); } catch (e) { toast({ title: "Can't delete", description: e.response?.data?.detail || e.message }); }
   };
   const setHidden = async (r, hidden) => {
-    if (hidden && !window.confirm(`Hide "${r.label}"? It won't be offered when adding or editing users. Anyone who already has it keeps it.`)) return;
+    if (hidden && !(await ask({ title: `Hide "${r.label}"?`, text: "It won't be offered when adding or editing users. Anyone who already has it keeps it.", confirm: "Hide role" }))) return;
     try {
       await apiClient.put(`/admin/users/builtin-roles/${r.value}`, { label: r.label, areas: r.areas, event_categories: r.event_categories || [], hidden });
       toast({ title: hidden ? "Role hidden" : "Role shown again" });
@@ -104,7 +105,7 @@ const RolesCard = ({ roles, reload }) => {
     } catch (e) { fail("Couldn't change it")(e); }
   };
   const resetRole = async (r) => {
-    if (!window.confirm(`Put "${r.label}" back to how it came (${r.default_label})? Its name, sections and event limits go back to the original, and it's shown again.`)) return;
+    if (!(await ask({ title: `Reset "${r.label}"?`, text: `It goes back to how it came (${r.default_label}): the original name, sections and event limits. It's also shown again.`, confirm: "Reset role" }))) return;
     try { await apiClient.post(`/admin/users/builtin-roles/${r.value}/reset`); toast({ title: "Role reset" }); reload(); } catch (e) { fail("Couldn't reset it")(e); }
   };
   const iconBtn = "p-1.5 text-stone-500 hover:text-[#8B1A1A]";
@@ -225,7 +226,7 @@ export default function AdminUsersAdmin() {
   };
 
   const remove = async (u) => {
-    if (!window.confirm(`Delete admin user "${u.username}"?`)) return;
+    if (!(await ask({ title: `Delete admin user "${u.username}"?`, text: "They won't be able to sign in to admin any more. This can't be undone.", confirm: "Delete", danger: true }))) return;
     try {
       await apiClient.delete(`/admin/users/${u.id}`);
       load();
@@ -235,7 +236,7 @@ export default function AdminUsersAdmin() {
   };
 
   const resetTwoStep = async (u) => {
-    if (!window.confirm(`Reset two-step sign-in for "${u.username}"? Use this if they lost their phone and backup codes. They'll sign in with just their password and set it up again.`)) return;
+    if (!(await ask({ title: `Reset two-step sign-in for "${u.username}"?`, text: "Use this if they lost their phone and backup codes. They'll sign in with just their password and set it up again.", confirm: "Reset" }))) return;
     try {
       await apiClient.post(`/admin/users/${u.id}/reset-2fa`);
       toast({ title: "Two-step sign-in reset" });

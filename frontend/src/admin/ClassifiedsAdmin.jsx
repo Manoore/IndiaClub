@@ -5,6 +5,7 @@ import { useAdminAuth } from "../api/AdminAuthContext";
 import { useToast } from "../hooks/use-toast";
 import StripeActions from "./StripeActions";
 import { CATEGORY_ICONS, ago, listingPath, longDate, meta, Modal, utc } from "../components/ClassifiedParts";
+import { ask } from "../components/AskDialog";
 
 // One screen for the board: review queue, live listings, reports, categories and extra allowances
 const inp = "w-full px-3 py-2 border border-stone-300 rounded-md text-sm bg-white outline-none focus:border-[#8B1A1A]";
@@ -153,7 +154,7 @@ function Item({ c, data, act, open, can }) {
           {["live", "featured", "expired"].includes(c.state) && <button onClick={() => open("remove", c)} className={b.line} data-testid={`remove-${c.id}`}>Remove</button>}
           {["closed", "rejected", "removed"].includes(c.state) && <button onClick={() => act.post(c, "approve", "Back on the board")} className={b.line}>Put back live</button>}
           {["live", "featured"].includes(c.state) && !c.hidden_by_reports && <a href={listingPath(c)} target="_blank" rel="noopener noreferrer" className={b.line}><ExternalLink className="w-3.5 h-3.5" /> View</a>}
-          {editor && ["closed", "rejected", "removed"].includes(c.state) && !c.orders.length && <button onClick={() => window.confirm(`Delete "${c.title}" for good? This can't be undone.`) && act.remove(c)} className={`${b.line} text-rose-700`}>Delete</button>}
+          {editor && ["closed", "rejected", "removed"].includes(c.state) && !c.orders.length && <button onClick={async () => { if (await ask({ title: `Delete "${c.title}" for good?`, text: "This can't be undone.", confirm: "Delete", danger: true })) act.remove(c); }} className={`${b.line} text-rose-700`}>Delete</button>}
         </div>
       </div>
     </li>

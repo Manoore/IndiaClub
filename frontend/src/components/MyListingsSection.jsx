@@ -5,6 +5,7 @@ import { apiClient } from "../api/client";
 import { useToast } from "../hooks/use-toast";
 import { startCardPayment } from "./PaymentMethodPicker";
 import { btn, listingPath, longDate, Modal, useClassifiedOptions, utc } from "./ClassifiedParts";
+import { ask } from "./AskDialog";
 
 const STATE = {
   draft: ["Draft", "bg-stone-100 text-stone-700"], awaiting_payment: ["Payment needed", "bg-amber-100 text-amber-900"],
@@ -120,7 +121,7 @@ export default function MyListingsSection() {
                   {me.can_post && c.state !== "removed" && c.state !== "expired" && <Link to={`/classified/edit/${c.id}`} className={`${link} inline-flex items-center`} data-testid={`edit-listing-${c.id}`}>{c.state === "closed" ? "Post again" : c.state === "rejected" ? "Edit and resubmit" : "Edit"}</Link>}
                   {me.can_post && (live || (c.state === "expired" && c.extra)) && !c.unpaid_order && (c.extra || (!c.featured_until || utc(c.featured_until) < new Date())) && <button onClick={() => setExtras(c)} disabled={!options?.prices} className={link} data-testid={`extras-listing-${c.id}`}>{c.state === "expired" ? "Renew" : c.extra ? "Add time or feature" : `Feature for $${options?.prices?.feature ?? 50}`}</button>}
                   {["live", "featured", "pending", "expired"].includes(c.state) && <button disabled={wait} onClick={() => run(c, () => apiClient.post(`${base}/${c.id}/close`), "Marked as sold / filled")} className={link} data-testid={`close-listing-${c.id}`}>Sold / filled</button>}
-                  {["draft", "rejected", "closed", "awaiting_payment"].includes(c.state) && <button disabled={wait} onClick={() => window.confirm(`Delete "${c.title || "this draft"}"? This can't be undone.`) && run(c, () => apiClient.delete(`${base}/${c.id}`), "Deleted")} className={`${link} !text-stone-600`}>Delete</button>}
+                  {["draft", "rejected", "closed", "awaiting_payment"].includes(c.state) && <button disabled={wait} onClick={async () => { if (await ask({ title: c.title ? `Delete "${c.title}"?` : "Delete this draft?", text: "This can't be undone.", confirm: "Delete", danger: true })) run(c, () => apiClient.delete(`${base}/${c.id}`), "Deleted"); }} className={`${link} !text-stone-600`}>Delete</button>}
                   {wait && <Loader2 className="w-4 h-4 animate-spin text-[#7A1C1C]" />}
                 </div>
               </li>

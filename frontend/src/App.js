@@ -55,6 +55,7 @@ const PublicShell = ({ children }) => (
 );
 
 import ErrorBoundary from "./components/ErrorBoundary";
+import AskHost from "./components/AskDialog";
 
 function AppRoutes() {
   const { pathname } = useLocation();
@@ -116,6 +117,7 @@ function App() {
                 <SiteMeta />
                 <AppRoutes />
                 <Toaster />
+                <AskHost />
               </SiteSettingsProvider>
             </MemberAuthProvider>
           </AdminAuthProvider>

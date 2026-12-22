@@ -4,6 +4,7 @@ import { useToast } from "../hooks/use-toast";
 import { CheckCircle2, Trash2, Loader2, RefreshCw, Search, Download, ChevronDown, ChevronRight, Gift, X } from "lucide-react";
 import { PAYMENT_STATUSES, PaymentBadge, PaymentSelect } from "./PaymentStatus";
 import StripeActions from "./StripeActions";
+import { ask } from "../components/AskDialog";
 
 const fmtMoney = (n) => `$${Number(n || 0).toFixed(2)}`;
 const fmtDate = (iso) => { try { return new Date(iso).toLocaleString(); } catch { return iso; } };
@@ -168,7 +169,7 @@ export default function TicketOrdersAdmin() {
   };
 
   const remove = async (id) => {
-    if (!window.confirm("Delete this order and restore ticket inventory?")) return;
+    if (!(await ask({ title: "Delete this order?", text: "Its tickets go back on sale. This can't be undone.", confirm: "Delete", danger: true }))) return;
     setBusy(id);
     try {
       await apiClient.delete(`/admin/ticket-orders/${id}`);

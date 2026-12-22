@@ -5,6 +5,7 @@ import { useToast } from "../hooks/use-toast";
 import { CheckCircle2, XCircle, Trash2, Loader2, Search, Download, ArrowUp, ArrowDown, ArrowUpDown, Infinity as InfinityIcon } from "lucide-react";
 import { PaymentSelect } from "./PaymentStatus";
 import StripeActions from "./StripeActions";
+import { ask } from "../components/AskDialog";
 
 const STATUS_PILL = {
   none: "bg-stone-100 text-stone-600",
@@ -117,7 +118,8 @@ export default function MembersAdmin() {
   };
 
   const reject = async (id) => {
-    const reason = window.prompt("Reason for rejection (optional):") || "";
+    const reason = await ask({ title: "Reject this application?", confirm: "Reject", danger: true, input: { label: "Reason (optional)" } });
+    if (reason === null) return;
     setBusy(id);
     try {
       await apiClient.post(`/admin/members/${id}/reject`, { reason });
@@ -132,7 +134,7 @@ export default function MembersAdmin() {
   };
 
   const remove = async (id) => {
-    if (!window.confirm("Permanently delete this member? This cannot be undone.")) return;
+    if (!(await ask({ title: "Permanently delete this member?", text: "This can't be undone.", confirm: "Delete", danger: true }))) return;
     setBusy(id);
     try {
       await apiClient.delete(`/admin/members/${id}`);
@@ -157,10 +159,11 @@ export default function MembersAdmin() {
   };
 
   const setLifetime = async (m, lifetime) => {
-    const msg = lifetime
-      ? `Mark ${m.first_name} ${m.last_name} as a legacy lifetime member? Their membership will never expire.`
-      : `Remove lifetime status from ${m.first_name} ${m.last_name}? They'll move to an annual membership ending Dec 31.`;
-    if (!window.confirm(msg)) return;
+    const name = `${m.first_name} ${m.last_name}`;
+    const question = lifetime
+      ? { title: `Make ${name} a lifetime member?`, text: "Their membership will never expire.", confirm: "Make lifetime" }
+      : { title: `Remove lifetime status from ${name}?`, text: "They'll move to an annual membership ending Dec 31.", confirm: "Remove", danger: true };
+    if (!(await ask(question))) return;
     try {
       const r = await apiClient.post(`/admin/members/${m.id}/lifetime?lifetime=${lifetime}`);
       toast({ title: lifetime ? "Lifetime membership granted" : "Lifetime membership removed" });
