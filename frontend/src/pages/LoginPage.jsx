@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import PageHeader from "../components/PageHeader";
 import { useToast } from "../hooks/use-toast";
@@ -191,6 +191,9 @@ export default function LoginPage() {
                 className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]"
                 data-testid="member-password"
               />
+              {tab === "login" && (
+                <p className="text-right"><Link to="/forgot-password" className="text-sm text-[#8B1A1A] underline underline-offset-2" data-testid="member-forgot">Forgot password?</Link></p>
+              )}
               {tab === "register" && (
                 <input
                   required

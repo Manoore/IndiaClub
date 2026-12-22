@@ -24,6 +24,12 @@ services:
         sync: false # sk_test_… while testing, sk_live_… when live (Developers → API keys)
       - key: STRIPE_WEBHOOK_SECRET
         sync: false # whsec_… from the webhook destination for /api/payments/stripe/webhook
+      - key: BREVO_API_KEY
+        sync: false # sends password links and admin invitations (or use RESEND_API_KEY)
+      - key: EMAIL_FROM
+        sync: false # sender address verified with the mail service, e.g. contact@indiaclubdayton.org
+      - key: SITE_URL
+        sync: false # address used in emailed links; change it when the site moves to indiaclubdayton.org
       - key: ADMIN_INITIAL_PASSWORD
         sync: false # only used if the database has no admin user yet
       # Locked out? Add ADMIN_RESET_PASSWORD (and optionally ADMIN_RESET_USERNAME, default "admin"),

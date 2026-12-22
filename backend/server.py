@@ -57,6 +57,7 @@ from sponsorships import (
 from reports import router as reports_router
 from community import public_router as community_public_router, admin_router as community_admin_router, ensure_slugs
 from magazine import public_router as magazine_router, ensure_magazine_slugs
+from password_links import router as password_links_router
 from classifieds import public_router as classifieds_router, admin_router as classifieds_admin_router, ensure_classifieds
 from spam import spam_guard, check_login_allowed, record_login_failure, clear_login_failures
 from checkout import (public_router as checkout_public_router, admin_router as checkout_admin_router,
@@ -153,6 +154,7 @@ def _public_member(m: dict) -> dict:
     d = dict(m)
     d.pop("_id", None)
     d.pop("password_hash", None)
+    d.pop("password_changed_at", None)
     d["family_enabled"] = family_enabled(d.get("membership"))
     d["family_size"] = family_size(d.get("membership"))  # people covered, member included
     d["member_tickets_per_event"] = member_ticket_limit(d.get("membership"))
@@ -1104,6 +1106,7 @@ app.include_router(tickets_public_router)
 app.include_router(family_admin_router)
 app.include_router(admin_security_router)
 app.include_router(admin_users_router)
+app.include_router(password_links_router)
 app.include_router(sponsorships_public_router)
 app.include_router(sponsorships_admin_router)
 app.include_router(reports_router)

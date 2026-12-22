@@ -14,6 +14,8 @@ const SECTIONS = {
   classified: { title: "Classifieds", description: "Buy, sell, rent and find help within the India Club community in Greater Dayton: housing, services, classes, jobs, rides and more." },
   gallery: { title: "Gallery", description: "Photos from India Club of Greater Dayton festivals and events." },
   contact: { title: "Contact", description: "Get in touch with the India Club of Greater Dayton." },
+  "forgot-password": { title: "Forgot Password", description: "" },
+  "set-password": { title: "Choose a Password", description: "" },
   login: { title: "Member Login", description: "Sign in to your India Club of Greater Dayton account." },
   member: { title: "My Dashboard", description: "Your India Club membership, family and tickets." },
   admin: { title: "Admin", description: "" },

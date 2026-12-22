@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import { useToast } from "../hooks/use-toast";
-import { Loader2, Plus, Pencil, Trash2, X, ShieldCheck, KeyRound, Eye, EyeOff, RotateCcw, Lock } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, X, ShieldCheck, KeyRound, Eye, EyeOff, RotateCcw, Lock, Mail } from "lucide-react";
+import { EmailCard, ShareLink } from "./EmailCard";
 import { ask } from "../components/AskDialog";
 
 const AREA_LABELS = {
@@ -10,7 +11,7 @@ const AREA_LABELS = {
   checkin: "Check-in", sponsors: "Sponsors", finance: "Donations & revenue", reports: "Reports", content: "Website content",
   classifieds: "Classifieds review",
 };
-const EMPTY = { username: "", name: "", role: "volunteer", password: "", disabled: false };
+const EMPTY = { username: "", name: "", email: "", role: "volunteer", password: "", disabled: false, how: "invite" };
 const EMPTY_ROLE = { label: "", areas: ["dashboard", "events"], event_categories: [] };
 
 const roleSummary = (r) => {
@@ -199,10 +200,28 @@ export default function AdminUsersAdmin() {
   const [roles, setRoles] = useState([]);
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [email, setEmail] = useState(null);
+  const [share, setShare] = useState(null);
 
   const load = async () => setUsers((await apiClient.get("/admin/users")).data);
   const loadRoles = () => apiClient.get("/admin/users/roles").then((r) => setRoles(r.data));
-  useEffect(() => { load(); loadRoles(); }, []);
+  useEffect(() => {
+    load();
+    loadRoles();
+    apiClient.get("/admin/users/email-status").then((r) => setEmail(r.data)).catch(() => {});
+  }, []);
+
+  // A link was emailed, or has to be shared by hand
+  const linkResult = (u, r) => {
+    if (r.sent) toast({ title: r.purpose === "invite" ? "Invitation sent" : "Password link sent", description: `Emailed to ${u.email}.` });
+    else setShare({ ...r, name: u.name || u.username });
+  };
+  const sendLink = async (u) => {
+    if (!(await ask(u.invited
+      ? { title: `Invite ${u.name || u.username} again?`, text: "They get a new link to choose their password. Earlier links stop working.", confirm: "Send invitation" }
+      : { title: `Send ${u.name || u.username} a new password link?`, text: "Their current password keeps working until they choose a new one.", confirm: "Send link" }))) return;
+    try { linkResult(u, (await apiClient.post(`/admin/users/${u.id}/send-link`)).data); } catch (e) { toast({ title: "Couldn't send it", description: e.response?.data?.detail || e.message }); }
+  };
 
   const roleOf = (v) => roles.find((r) => r.value === v);
   const roleLabel = (v) => roleOf(v)?.label || v;
@@ -211,11 +230,15 @@ export default function AdminUsersAdmin() {
     e.preventDefault();
     setSaving(true);
     try {
-      const { originalRole, ...rest } = editing;
-      const body = { ...rest, password: editing.password || null };
+      const { originalRole, how, ...rest } = editing;
+      const inviting = !editing.id && how === "invite";
+      const body = { ...rest, email: editing.email.trim() || null, password: (!inviting && editing.password) || null };
       if (editing.id) await apiClient.put(`/admin/users/${editing.id}`, body);
-      else await apiClient.post("/admin/users", body);
-      toast({ title: editing.id ? "User updated" : "User created" });
+      else {
+        const r = await apiClient.post("/admin/users", body);
+        if (r.data.invite) linkResult(r.data, r.data.invite);
+      }
+      if (!inviting || editing.disabled) toast({ title: editing.id ? "User updated" : "User created" });
       setEditing(null);
       load();
     } catch (err) {
@@ -267,6 +290,7 @@ export default function AdminUsersAdmin() {
       </div>
 
       <SecurityCard />
+      <EmailCard status={email} />
 
       <div className="bg-white border border-stone-200 rounded-xl overflow-x-auto">
         {!users ? (
@@ -280,13 +304,16 @@ export default function AdminUsersAdmin() {
               {users.map((u) => (
                 <tr key={u.id} className="border-t border-stone-100" data-testid={`admin-user-${u.username}`}>
                   <td className="px-4 py-3 font-medium">{u.username}{u.username === me && <span className="ml-2 text-[10px] text-stone-400">(you)</span>}</td>
-                  <td className="px-4 py-3">{u.name || "—"}</td>
+                  <td className="px-4 py-3">{u.name || "—"}{u.email && <span className="block text-xs text-stone-500">{u.email}</span>}</td>
                   <td className="px-4 py-3">{roleLabel(u.role)}</td>
                   <td className="px-4 py-3">{u.two_factor ? <span className="text-xs text-green-700">On</span> : <span className="text-xs text-stone-400">Off</span>}</td>
-                  <td className="px-4 py-3">{u.disabled ? <span className="text-xs text-red-600">Disabled</span> : <span className="text-xs text-green-700">Active</span>}</td>
+                  <td className="px-4 py-3">{u.disabled ? <span className="text-xs text-red-600">Disabled</span> : u.invited ? <span className="text-xs text-amber-700">Invited</span> : <span className="text-xs text-green-700">Active</span>}</td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     {u.two_factor && u.username !== me && (
                       <button onClick={() => resetTwoStep(u)} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title="Reset two-step sign-in (lost phone)" data-testid={`reset-2fa-${u.username}`}><KeyRound className="w-4 h-4" /></button>
+                    )}
+                    {!u.disabled && u.username !== me && (
+                      <button onClick={() => sendLink(u)} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title={u.invited ? "Send the invitation again" : "Send a new password link"} data-testid={`send-link-${u.username}`}><Mail className="w-4 h-4" /></button>
                     )}
                     <button onClick={() => setEditing({ ...EMPTY, ...u, password: "", originalRole: u.role })} className="p-1.5 text-stone-500 hover:text-[#8B1A1A]" title="Edit"><Pencil className="w-4 h-4" /></button>
                     {u.username !== me && (
@@ -301,6 +328,7 @@ export default function AdminUsersAdmin() {
       </div>
 
       <RolesCard roles={roles} reload={loadRoles} />
+      <ShareLink share={share} onClose={() => setShare(null)} />
 
       {editing && (
         <Modal title={editing.id ? "Edit user" : "New admin user"} onSubmit={save} onClose={() => setEditing(null)}>
@@ -314,6 +342,11 @@ export default function AdminUsersAdmin() {
             <input value={editing.name || ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="mt-1 w-full px-3 py-2 border border-stone-200 rounded-md" />
           </label>
           <label className="block text-sm">
+            <span className="text-xs uppercase tracking-wider text-stone-500">Email</span>
+            <input type="email" required={!editing.id && editing.how === "invite" && !!email?.ready} value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} className="mt-1 w-full px-3 py-2 border border-stone-200 rounded-md" data-testid="au-email" />
+            <span className="block text-xs text-stone-500 mt-1">For their invitation and "Forgot password" links.</span>
+          </label>
+          <label className="block text-sm">
             <span className="text-xs uppercase tracking-wider text-stone-500">Role</span>
             <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })} className="mt-1 w-full px-3 py-2 border border-stone-200 rounded-md bg-white" data-testid="au-role">
               <optgroup label="Built-in roles">{builtIn.filter((r) => !r.hidden || r.value === editing.originalRole).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</optgroup>
@@ -321,11 +354,19 @@ export default function AdminUsersAdmin() {
             </select>
             {selected && <span className="block text-xs text-stone-500 mt-1">Can access: {roleSummary(selected)}</span>}
           </label>
-          <label className="block text-sm">
+          {!editing.id && (
+            <fieldset className="text-sm space-y-2">
+              <legend className="text-xs uppercase tracking-wider text-stone-500 mb-1">Password</legend>
+              {[["invite", email?.ready ? "Email them a link to choose their own" : "Give me a link to share, so they choose their own"], ["set", "I'll set it now"]].map(([v, l]) => (
+                <label key={v} className="flex items-center gap-2"><input type="radio" name="how" checked={editing.how === v} onChange={() => setEditing({ ...editing, how: v })} className="accent-[#8B1A1A]" data-testid={`au-how-${v}`} /> {l}</label>
+              ))}
+            </fieldset>
+          )}
+          {(editing.id || editing.how === "set") && <label className="block text-sm">
             <span className="text-xs uppercase tracking-wider text-stone-500">{editing.id ? "New password (leave empty to keep)" : "Password (8+ characters)"}</span>
             <input type="password" required={!editing.id} minLength={8} value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })}
               className="mt-1 w-full px-3 py-2 border border-stone-200 rounded-md" autoComplete="new-password" data-testid="au-password" />
-          </label>
+          </label>}
           <label className="inline-flex items-center gap-2 text-sm">
             <input type="checkbox" checked={!!editing.disabled} onChange={(e) => setEditing({ ...editing, disabled: e.target.checked })} className="accent-[#8B1A1A]" />
             Disable this login
@@ -333,7 +374,7 @@ export default function AdminUsersAdmin() {
           <div className="pt-2 flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 border border-stone-200 rounded-md text-sm">Cancel</button>
             <button disabled={saving} className="px-4 py-2 bg-[#8B1A1A] text-amber-50 rounded-md text-sm disabled:opacity-60" data-testid="au-save">
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : !editing.id && editing.how === "invite" ? "Add and invite" : "Save"}
             </button>
           </div>
         </Modal>

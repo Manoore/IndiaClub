@@ -6,6 +6,8 @@ from passlib.hash import bcrypt_sha256
 from fastapi import HTTPException, Header
 from typing import Optional
 
+from database import db
+
 ALGO = "HS256"
 EXPIRE_DAYS = 7
 
@@ -59,6 +61,20 @@ def decode_token(token: str, expected_typ: Optional[str] = None) -> Optional[str
         return None
 
 
+def token_time(token: str) -> Optional[datetime]:
+    """When a valid token was issued (naive UTC), for signing out sessions older than a password reset."""
+    try:
+        return datetime.utcfromtimestamp(jwt.decode(token, _secret(), algorithms=[ALGO])["iat"])
+    except (jwt.PyJWTError, KeyError, TypeError):
+        return None
+
+
+def signed_out(token: str, user: Optional[dict]) -> bool:
+    changed = (user or {}).get("password_changed_at")
+    issued = token_time(token) if changed else None
+    return bool(changed and (issued is None or issued < changed))
+
+
 async def require_admin(authorization: Optional[str] = Header(None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing token")
@@ -76,4 +92,6 @@ async def require_member(authorization: Optional[str] = Header(None)) -> str:
     member_id = decode_token(token, expected_typ="member")
     if not member_id:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+    if signed_out(token, await db.members.find_one({"id": member_id}, {"password_changed_at": 1})):
+        raise HTTPException(status_code=401, detail="Your password was changed. Please sign in again.")
     return member_id

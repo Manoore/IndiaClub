@@ -1,5 +1,6 @@
 import React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { ForgotPasswordPage } from "../pages/PasswordPages";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import AdminLayout from "./AdminLayout";
 import Dashboard from "./Dashboard";
@@ -45,6 +46,7 @@ export default function AdminRoutes() {
   return (
     <Routes>
       <Route path="login" element={<AdminLogin />} />
+      <Route path="forgot-password" element={<ForgotPasswordPage kind="admin" />} />
       <Route path="" element={<Protected><Home /></Protected>} />
       <Route path="sponsorships" element={<Protected><SponsorshipsAdmin /></Protected>} />
       <Route path="sponsorship-plans" element={<Protected><SponsorshipPlansAdmin /></Protected>} />

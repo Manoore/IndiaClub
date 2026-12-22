@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, Navigate } from "react-router-dom";
+import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import { apiClient } from "../api/client";
 import { Lock, LogIn } from "lucide-react";
@@ -80,6 +80,7 @@ export default function AdminLogin() {
           <button data-testid="admin-login-submit" type="submit" disabled={loading} className="w-full py-3.5 bg-[#8B1A1A] hover:bg-[#6f1414] disabled:opacity-70 text-amber-50 rounded-md font-medium flex items-center justify-center gap-2 transition">
             <LogIn className="w-4 h-4" /> {loading ? "Signing in..." : challenge ? "Verify code" : "Sign In"}
           </button>
+          {!challenge && <p className="text-center"><Link to="/admin/forgot-password" className="text-sm text-[#8B1A1A] underline underline-offset-2" data-testid="admin-forgot">Forgot password?</Link></p>}
         </form>
       </div>
     </div>

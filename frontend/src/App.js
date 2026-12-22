@@ -55,6 +55,7 @@ const PublicShell = ({ children }) => (
 );
 
 import ErrorBoundary from "./components/ErrorBoundary";
+import { ForgotPasswordPage, SetPasswordPage } from "./pages/PasswordPages";
 import AskHost from "./components/AskDialog";
 
 function AppRoutes() {
@@ -97,6 +98,8 @@ function AppRoutes() {
         <Route path="/gallery" element={<GalleryPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/set-password" element={<SetPasswordPage />} />
         <Route path="/member/dashboard" element={<MemberDashboardPage />} />
         <Route path="/payment/return" element={<PaymentReturnPage />} />
       </Routes>

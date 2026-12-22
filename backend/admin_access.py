@@ -4,9 +4,9 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
-from auth import decode_token, hash_password
+from auth import decode_token, hash_password, signed_out
 from database import db
 from models import gen_id
 
@@ -171,12 +171,15 @@ def can(role: Optional[str], *areas: str) -> bool:
 async def current_admin(authorization: Optional[str] = Header(None)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing token")
-    username = decode_token(authorization.split(" ", 1)[1].strip(), expected_typ="admin")
+    token = authorization.split(" ", 1)[1].strip()
+    username = decode_token(token, expected_typ="admin")
     if not username:
         raise HTTPException(401, "Invalid or expired token")
     user = await db.admin_users.find_one({"username": username})
     if not user or user.get("disabled"):
         raise HTTPException(401, "Account not found or disabled")
+    if signed_out(token, user):
+        raise HTTPException(401, "Your password was changed. Please sign in again.")
     user.setdefault("role", "webmaster")  # accounts created before roles existed
     return user
 
@@ -205,6 +208,7 @@ class AdminUserIn(BaseModel):
     password: Optional[str] = Field(default=None, min_length=8)
     role: str = "volunteer"
     name: Optional[str] = ""
+    email: Optional[EmailStr] = None  # for the invitation and password links
     disabled: bool = False
 
 
@@ -213,7 +217,15 @@ _PRIVATE = ("_id", "password_hash", "totp_secret", "totp_pending", "backup_codes
 
 def _public(u: dict) -> dict:
     return {k: v for k, v in u.items() if k not in _PRIVATE} | {"role": u.get("role") or "webmaster",
-                                                                  "two_factor": bool(u.get("totp_enabled"))}
+                                                                  "two_factor": bool(u.get("totp_enabled")),
+                                                                  "email": u.get("email") or "", "invited": not u.get("password_hash")}
+
+
+async def _email(body: AdminUserIn, uid: Optional[str] = None) -> str:
+    email = str(body.email or "").strip().lower()
+    if email and await db.admin_users.find_one({"email": email, "id": {"$ne": uid}}):
+        raise HTTPException(409, "Another admin already uses that email")
+    return email
 
 
 async def _webmaster_count(exclude_username: Optional[str] = None) -> int:
@@ -325,22 +337,26 @@ async def list_users():
 
 
 @router.post("/users")
-async def create_user(body: AdminUserIn):
+async def create_user(body: AdminUserIn, request: Request):
+    """Without a password, the new admin is invited to choose their own (by email, or a link to pass on)."""
     if not role_exists(body.role):
         raise HTTPException(400, "Unknown role")
     if ROLES.get(body.role, {}).get("hidden"):
         raise HTTPException(400, "That role is hidden. Show it again under Roles to give it to someone.")
-    if not body.password:
-        raise HTTPException(400, "Password is required (8+ characters)")
     username = body.username.strip().lower()
     if await db.admin_users.find_one({"username": username}):
         raise HTTPException(409, "Username already exists")
+    email = await _email(body)
     doc = {
-        "id": gen_id(), "username": username, "password_hash": hash_password(body.password),
-        "role": body.role, "name": body.name or "", "disabled": body.disabled, "created_at": datetime.utcnow(),
+        "id": gen_id(), "username": username, "password_hash": hash_password(body.password) if body.password else "",
+        "email": email, "role": body.role, "name": body.name or "", "disabled": body.disabled, "created_at": datetime.utcnow(),
     }
     await db.admin_users.insert_one(doc)
-    return _public(doc)
+    out = _public(doc)
+    if not body.password and not body.disabled:
+        from password_links import send_admin_link  # imported here: that module adds routes to this router
+        out["invite"] = await send_admin_link(doc, request.state.admin_user["username"])
+    return out
 
 
 @router.put("/users/{uid}")
@@ -356,6 +372,11 @@ async def update_user(uid: str, body: AdminUserIn, request: Request):
     if was_webmaster and (body.role != "webmaster" or body.disabled) and await _webmaster_count(u["username"]) == 0:
         raise HTTPException(400, "Keep at least one active Webmaster")
     update = {"role": body.role, "name": body.name or "", "disabled": body.disabled}
+    if "email" in body.model_fields_set:
+        update["email"] = await _email(body, uid)
+    if body.password or body.disabled or update.get("email", u.get("email") or "") != (u.get("email") or ""):
+        from password_links import cancel_links
+        await cancel_links("admin", uid)  # links sent to an old address, or before this password, stop working
     if body.password:
         update["password_hash"] = hash_password(body.password)
     await db.admin_users.update_one({"id": uid}, {"$set": update})
@@ -372,4 +393,5 @@ async def delete_user(uid: str, request: Request):
     if (u.get("role") or "webmaster") == "webmaster" and await _webmaster_count(u["username"]) == 0:
         raise HTTPException(400, "Keep at least one active Webmaster")
     await db.admin_users.delete_one({"id": uid})
+    await db.password_links.delete_many({"kind": "admin", "user_id": uid})
     return {"ok": True}
