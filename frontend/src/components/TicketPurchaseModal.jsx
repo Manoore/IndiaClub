@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
-import { X, Loader2, Ticket, Lock, Plus, Minus, CheckCircle2, Calendar, Video, MapPin, Tag, Users, Hash, Heart, BadgeCheck, AlertCircle, LogIn, UserPlus } from "lucide-react";
+import { X, Loader2, Ticket, Lock, CheckCircle2, Calendar, Video, MapPin, Tag, Hash, Heart, BadgeCheck, AlertCircle, LogIn, UserPlus } from "lucide-react";
 import AttendeePicker from "./AttendeePicker";
 import { DownloadTicketsButton } from "./MyTicketsSection";
 import PaymentMethodPicker, { startCardPayment } from "./PaymentMethodPicker";
@@ -50,7 +50,6 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
   const { isAuthed, member, refresh } = useMemberAuth();
   const { toast } = useToast();
   const nav = useNavigate();
-  const [quantities, setQuantities] = useState({});
   const [buyer, setBuyer] = useState({
     buyer_name: member ? `${member.first_name} ${member.last_name}`.trim() : "",
     buyer_email: member?.email || "",
@@ -83,7 +82,6 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
   const types = useMemo(() => event.ticket_types || [], [event.ticket_types]);
   const mem = member?.membership || {};
   const isActiveMember = isAuthed && mem.status === "active" && mem.plan !== "free";
-  const [mode, setMode] = useState(isAuthed ? "named" : "quantity");
   const [attendees, setAttendees] = useState([]);
   const [family, setFamily] = useState([]);
 
@@ -101,10 +99,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
 
   const visibleTypes = useMemo(() => types.filter((t) => !t.members_only || isActiveMember).sort((a, b) => (a.order || 0) - (b.order || 0)), [types, isActiveMember]);
   const availableTypes = visibleTypes.filter((t) => isTypeAvailable(t).available);
-  const named = mode === "named";
-  const items = visibleTypes.map((t) => ({ type: t, qty: quantities[t.id] || 0 })).filter((i) => i.qty > 0);
-  const totalTickets = named ? attendees.length : items.reduce((s, i) => s + i.qty, 0);
-  const setQty = (id, q) => setQuantities((prev) => ({ ...prev, [id]: Math.max(0, q) }));
+  const totalTickets = attendees.length;
 
   // Membership choices offered in checkout (Student needs school details, so it's joined from the Membership page)
   const membershipOptions = useMemo(() => plans.flatMap((p) => {
@@ -117,8 +112,8 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
 
   const payload = () => ({
     event_id: event.id,
-    items: named ? [] : items.map((i) => ({ ticket_type_id: i.type.id, quantity: i.qty })),
-    attendees: named ? attendees.map((a) => ({ ticket_type_id: a.ticket_type_id, kind: a.kind || (a.family_member_id ? "family" : "guest"), name: a.name, family_member_id: a.family_member_id, sponsor_person_id: a.sponsor_person_id })) : undefined,
+    items: [],
+    attendees: attendees.map((a) => ({ ticket_type_id: a.ticket_type_id, kind: a.kind || (a.family_member_id ? "family" : "guest"), name: a.name, family_member_id: a.family_member_id, sponsor_person_id: a.sponsor_person_id })),
     buyer_name: buyer.buyer_name.trim(),
     // Only a complete address: a half-typed one would be rejected by the price check
     buyer_email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyer.buyer_email.trim()) ? buyer.buyer_email.trim() : undefined,
@@ -134,7 +129,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
 
   // Live, debounced quote whenever the selection changes
   const seq = useRef(0);
-  const key = JSON.stringify({ attendees: named ? attendees.map((a) => [a.ticket_type_id, a.kind, a.family_member_id, a.sponsor_person_id, a.name]) : null, items: named ? null : quantities, promoCode, sponsor: sponsor?.code, membership, donationAmount, anonymous, coverFees, email: buyer.buyer_email, name: buyer.buyer_name, mode });
+  const key = JSON.stringify({ attendees: attendees.map((a) => [a.ticket_type_id, a.kind, a.family_member_id, a.sponsor_person_id, a.name]), promoCode, sponsor: sponsor?.code, membership, donationAmount, anonymous, coverFees, email: buyer.buyer_email, name: buyer.buyer_name });
   useEffect(() => {
     if (totalTickets === 0) { setQuote(null); setQuoteErr(""); return; }
     const my = ++seq.current;
@@ -153,7 +148,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, totalTickets]);
 
-  const lineFor = (a) => (quote && named ? quote.lines[attendees.findIndex((x) => x.key === a.key)] : null);
+  const lineFor = (a) => (quote ? quote.lines[attendees.findIndex((x) => x.key === a.key)] : null);
 
   const applySponsor = async () => {
     const code = sponsorInput.trim();
@@ -162,7 +157,6 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
     try {
       const r = await apiClient.get("/sponsorships/validate-code", { params: { code } });
       setSponsor(r.data);
-      if (!named) setMode("named");
     } catch (err) {
       setSponsor(null);
       setSponsorErr(err?.response?.data?.detail || "Sponsor code not recognised");
@@ -176,7 +170,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (totalTickets === 0) { toast({ title: "Select at least one ticket" }); return; }
+    if (totalTickets === 0) { toast({ title: "Choose who's attending first" }); return; }
     if (!quote) { toast({ title: "Please fix the order first", description: quoteErr }); return; }
     setBusy(true);
     try {
@@ -245,16 +239,6 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
           <MembersOnlyNotice types={types} isActiveMember={isActiveMember} isAuthed={isAuthed} member={member} onClose={onClose} nav={nav} />
 
           {!salesClosed && availableTypes.length > 0 && (
-            <div className="flex gap-1 bg-stone-100 p-1 rounded-lg" data-testid="ticket-mode-toggle">
-              {[{ v: "named", l: "Name each attendee", I: Users }, { v: "quantity", l: "Just pick quantities", I: Ticket }].map((o) => (
-                <button key={o.v} type="button" onClick={() => setMode(o.v)} className={`flex-1 py-1.5 rounded-md text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${mode === o.v ? "bg-white shadow-sm text-[#8B1A1A] font-medium" : "text-stone-600 hover:text-stone-900"}`} data-testid={`ticket-mode-${o.v}`}>
-                  <o.I className="w-3.5 h-3.5" /> {o.l}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!salesClosed && named && availableTypes.length > 0 && (
             <div>
               <div className="text-xs font-cinzel tracking-wider text-stone-500 mb-2">WHO'S ATTENDING?</div>
               <AttendeePicker
@@ -286,15 +270,13 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
           {/* Ticket types and current prices */}
           {!salesClosed && (
             <div>
-              <div className="text-xs font-cinzel tracking-wider text-stone-500 mb-2">{named ? "TICKET PRICES" : "SELECT TICKETS"}</div>
+              <div className="text-xs font-cinzel tracking-wider text-stone-500 mb-2">TICKET PRICES</div>
               {visibleTypes.length === 0 ? (
                 <div className="bg-stone-50 border border-stone-200 rounded-lg p-5 text-center text-stone-500 text-sm">No tickets available for this event yet.</div>
               ) : (
                 <div className="space-y-2">
                   {visibleTypes.map((t) => {
                     const avail = isTypeAvailable(t);
-                    const qty = quantities[t.id] || 0;
-                    const maxQty = avail.remaining != null ? avail.remaining : 20;
                     const p = typePrices(t, period);
                     return (
                       <div key={t.id} className={`flex items-center gap-3 p-3 rounded-lg border ${avail.available ? "border-stone-200 bg-white" : "border-stone-200 bg-stone-50 opacity-60"}`} data-testid={`ticket-type-${t.id}`}>
@@ -312,17 +294,11 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
                             {t.child_price != null && <span className="text-[11px] text-violet-700">Child {money(t.child_price)}</span>}
                           </div>
                         </div>
-                        <div className={`flex items-center gap-2 ${named ? "hidden" : ""}`}>
-                          <button type="button" disabled={!avail.available || qty === 0} onClick={() => setQty(t.id, qty - 1)} className="w-8 h-8 rounded border border-stone-200 hover:border-[#8B1A1A] disabled:opacity-40 flex items-center justify-center" data-testid={`qty-minus-${t.id}`} aria-label={`Fewer ${t.name}`}><Minus className="w-4 h-4" /></button>
-                          <span className="w-8 text-center font-medium" data-testid={`qty-${t.id}`}>{qty}</span>
-                          <button type="button" disabled={!avail.available || qty >= maxQty} onClick={() => setQty(t.id, qty + 1)} className="w-8 h-8 rounded border border-stone-200 hover:border-[#8B1A1A] disabled:opacity-40 flex items-center justify-center" data-testid={`qty-plus-${t.id}`} aria-label={`More ${t.name}`}><Plus className="w-4 h-4" /></button>
-                        </div>
                       </div>
                     );
                   })}
                 </div>
               )}
-              {!named && totalTickets > 1 && <div className="text-[11px] text-stone-400 mt-2">The first ticket is yours{isActiveMember ? " (member price)" : ""}; the rest are for guests at the non-member price. Use "Name each attendee" for family members.</div>}
             </div>
           )}
 
@@ -484,7 +460,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
 
           <button type="submit" disabled={busy || totalTickets === 0 || !quote || salesClosed} className="w-full py-3 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md font-medium transition disabled:opacity-50 flex items-center justify-center gap-2" data-testid="ticket-submit">
             {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-            {totalTickets === 0 ? "Select tickets to continue" : quote && quote.total === 0 ? `Confirm ${totalTickets} ticket${totalTickets > 1 ? "s" : ""}` : buyer.payment_method === "stripe" ? `Pay ${quote ? money(quote.total) : ""} by card` : `Reserve ${totalTickets} ticket${totalTickets > 1 ? "s" : ""}${quote ? ` · ${money(quote.total)}` : ""}`}
+            {totalTickets === 0 ? "Choose who's attending to continue" : quote && quote.total === 0 ? `Confirm ${totalTickets} ticket${totalTickets > 1 ? "s" : ""}` : buyer.payment_method === "stripe" ? `Pay ${quote ? money(quote.total) : ""} by card` : `Reserve ${totalTickets} ticket${totalTickets > 1 ? "s" : ""}${quote ? ` · ${money(quote.total)}` : ""}`}
           </button>
         </form>
       </div>
