@@ -1,265 +1,275 @@
-import React, { useEffect, useState, useMemo } from "react";
-import { useParams, Link, Navigate } from "react-router-dom";
-import PageHeader from "../components/PageHeader";
-import { Search, MapPin, Calendar, Phone, Loader2, Clock, CheckCircle2, LogIn } from "lucide-react";
-import { useToast } from "../hooks/use-toast";
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { ChevronDown, Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { apiClient } from "../api/client";
-import { useMemberAuth } from "../api/MemberAuthContext";
-import { useSiteSettings } from "../api/SiteSettingsContext";
-import Honeypot, { HONEYPOT_FIELD } from "../components/Honeypot";
+import {
+  ago, btn, card, CategoryPill, ClubPill, FeaturedPill, isFree, listingPath, ListingPhoto, meta, OfferPill, posted, ShowContact, SoftPill,
+  useClassifiedOptions, utc,
+} from "../components/ClassifiedParts";
+import ClassifiedPostPage from "./ClassifiedPostPage";
 
-const SignInPrompt = ({ text }) => (
-  <div className="bg-white p-8 rounded-2xl border border-amber-100 text-center max-w-xl mx-auto" data-testid="members-only-prompt">
-    <LogIn className="w-10 h-10 text-[#8B1A1A] mx-auto mb-3" />
-    <h2 className="font-display text-2xl text-[#8B1A1A] mb-2">Members only</h2>
-    <p className="text-stone-600 mb-5">{text}</p>
-    <Link to="/login" className="inline-flex px-5 py-2.5 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm font-medium">Sign in or create an account</Link>
-  </div>
-);
-
-const CATEGORIES = ["All", "Education", "Housing", "Vehicles", "Services", "For Sale", "Jobs"];
-const LOCATIONS = ["All", "Dayton", "Centerville", "Beavercreek", "Kettering", "Springboro", "Oakwood"];
-
-const fmtDate = (iso) => {
-  try { return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" }); } catch { return ""; }
+const PAGE = 20;
+const SHOW_ONLY = [
+  { key: "free", label: "Free items", test: isFree },
+  { key: "offer", label: "Has an ICGD member offer", test: (c) => !!c.member_offer },
+  { key: "week", label: "Posted in the last 7 days", test: (c) => Date.now() - utc(c.created_at) < 7 * 86400000 },
+  { key: "business", label: "Business listings", test: (c) => c.poster === "business" },
+];
+const priceOf = (c) => {
+  if (isFree(c)) return 0;
+  const m = (c.price || "").replace(/,/g, "").match(/\d+(\.\d+)?/);
+  return m ? Number(m[0]) : Infinity;
 };
 
-const RevealContact = ({ contact, hidden }) => {
-  const [shown, setShown] = useState(false);
-  if (hidden) {
-    return <Link to="/login" className="text-xs text-[#8B1A1A] hover:underline" data-testid="classified-contact-signin">Sign in as a member to see contact details</Link>;
-  }
-  if (!contact) return null;
-  if (shown) {
+function ClubAction({ c }) {
+  if (c.website) return <a href={c.website} target="_blank" rel="noopener noreferrer" className={btn.gold}>{c.cta_label || "Learn more"}</a>;
+  if (c.has_contact) return <ShowContact c={c} className={btn.gold} light label={c.cta_label || undefined} />;
+  return <Link to={listingPath(c)} className={btn.gold}>Read more</Link>;
+}
+
+function FeaturedCard({ c, icon }) {
+  const where = meta([c.poster === "club" ? "Club notice" : c.category_label, c.location, c.price]);
+  const shell = "snap-start shrink-0 w-[78vw] max-w-[300px] sm:w-auto sm:max-w-none flex flex-col rounded-xl overflow-hidden border";
+  if (c.poster === "club") {
     return (
-      <a href={contact.includes("@") ? `mailto:${contact}` : `tel:${contact}`} className="text-[#8B1A1A] font-medium text-sm break-all hover:text-[#E07A1F]" data-testid="classified-contact">{contact}</a>
+      <article className={`${shell} bg-[#7A1C1C] border-[#7A1C1C] p-[18px]`} data-testid={`featured-${c.id}`}>
+        <div><ClubPill /></div>
+        <h3 className="mt-2.5 text-lg font-bold leading-snug text-[#FBF3E6]"><Link to={listingPath(c)} className="hover:underline">{c.title}</Link></h3>
+        <p className="mt-2.5 text-sm leading-snug text-[#F2E4D3]">{where}</p>
+        {c.description && <p className="mt-2 text-sm leading-relaxed text-[#F2E4D3]/85 line-clamp-4">{c.description}</p>}
+        <div className="mt-auto pt-5"><ClubAction c={c} /></div>
+      </article>
+    );
+  }
+  if (c.format === "rich") {
+    return (
+      <article className={`${shell} bg-white border-[#E8DFD3]`} data-testid={`featured-${c.id}`}>
+        <Link to={listingPath(c)} tabIndex={-1} aria-hidden="true"><ListingPhoto c={c} icon={icon} className="w-full aspect-[4/3]" /></Link>
+        <div className="p-4 flex flex-col items-start gap-2">
+          <div className="flex flex-wrap gap-1.5"><FeaturedPill /><SoftPill>{c.poster === "business" ? "Business" : "Member"}</SoftPill></div>
+          <h3 className="text-base font-bold leading-snug text-[#2A221D]"><Link to={listingPath(c)} className="hover:text-[#7A1C1C]">{c.title}</Link></h3>
+          <p className="text-sm leading-snug text-[#5C5048]">{where}</p>
+          {c.member_offer && <OfferPill>{c.member_offer}</OfferPill>}
+        </div>
+      </article>
     );
   }
   return (
-    <button onClick={() => setShown(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-50 hover:bg-amber-100 text-[#8B1A1A] rounded-md font-medium" data-testid="classified-reveal-contact">
-      <Phone className="w-3 h-3" /> Show contact
-    </button>
+    <article className={`${shell} bg-white border-[#E8DFD3] p-[18px]`} data-testid={`featured-${c.id}`}>
+      <div className="flex flex-wrap gap-1.5"><FeaturedPill /><SoftPill>Member</SoftPill></div>
+      <h3 className="mt-2.5 text-lg font-bold leading-snug text-[#2A221D]"><Link to={listingPath(c)} className="hover:text-[#7A1C1C]">{c.title}</Link></h3>
+      <p className="mt-2.5 text-sm leading-snug text-[#5C5048]">{where}</p>
+      <p className="mt-2.5 text-sm text-[#5C5048]">{posted(c.created_at)}</p>
+      <div className="mt-auto pt-5"><ShowContact c={c} /></div>
+    </article>
   );
-};
+}
 
-const ClassifiedCard = ({ c }) => (
-  <div className="flex flex-col bg-white rounded-xl border border-stone-200 card-hover overflow-hidden" data-testid={`classified-card-${c.id}`}>
-    {c.image_url && <img src={c.image_url} alt={c.title} className="w-full h-44 object-cover" />}
-    <div className="p-4 flex-1 flex flex-col">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-[#8B1A1A] font-medium px-2 py-0.5 bg-amber-50 rounded">{c.category}</span>
-        <span className="text-stone-400 flex items-center gap-1"><Calendar className="w-3 h-3" /> {fmtDate(c.created_at)}</span>
+function RichRow({ c, icon }) {
+  const club = c.poster === "club";
+  return (
+    <li className="p-4 sm:p-5 flex flex-col sm:flex-row gap-4 sm:items-center" data-testid={`listing-${c.id}`}>
+      {(!club || c.image_url) && (
+        <Link to={listingPath(c)} tabIndex={-1} aria-hidden="true" className="shrink-0"><ListingPhoto c={c} icon={icon} className="w-full sm:w-[180px] aspect-[4/3] rounded-lg" /></Link>
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex flex-wrap gap-1.5">
+          {club ? <ClubPill /> : c.poster === "business" && <SoftPill>Business</SoftPill>}
+          {c.member_offer && <OfferPill>{c.member_offer}</OfferPill>}
+        </div>
+        <h3 className="mt-1.5 text-[17px] font-bold leading-snug text-[#2A221D]"><Link to={listingPath(c)} className="hover:text-[#7A1C1C]">{c.title}</Link></h3>
+        {c.description && <p className="mt-1 text-sm leading-relaxed text-[#5C5048] line-clamp-2">{c.description}</p>}
+        <p className="mt-1 text-sm text-[#6F6259]">{meta([c.category_label, c.location, c.price, posted(c.created_at)])}</p>
       </div>
-      <h4 className="font-display text-lg text-stone-900 mt-2 line-clamp-2">{c.title}</h4>
-      <p className="text-sm text-stone-600 mt-1 line-clamp-2 flex-1">{c.description}</p>
-      <div className="flex items-center justify-between mt-3 text-sm">
-        <span className="text-stone-500 flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {c.location}</span>
-        {c.price && <span className="font-semibold text-[#E07A1F]">{c.price}</span>}
+      <div className="shrink-0 flex sm:flex-col items-center sm:items-start gap-x-4 gap-y-2 max-w-full sm:max-w-[190px]">
+        <ShowContact c={c} />
+        {c.website && <a href={c.website} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[#7A1C1C] underline underline-offset-2">{club && c.cta_label ? c.cta_label : "Website"}</a>}
       </div>
-      <div className="mt-3 pt-3 border-t border-stone-100">
-        <RevealContact contact={c.contact} hidden={c.contact_hidden} />
-      </div>
+    </li>
+  );
+}
+
+const SingleRow = ({ c }) => (
+  <li className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4" data-testid={`listing-${c.id}`}>
+    <p className="flex-1 min-w-0 text-sm leading-relaxed text-[#5C5048]">
+      <Link to={listingPath(c)} className="text-base font-bold text-[#2A221D] hover:text-[#7A1C1C]">{c.title}</Link>
+      {" · "}{meta([c.price, c.location, ago(c.created_at)])}
+    </p>
+    <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 max-w-full sm:max-w-[60%]">
+      <CategoryPill c={c} /><ShowContact c={c} />
     </div>
+  </li>
+);
+
+const selectCls = "appearance-none w-full rounded-lg bg-white pl-4 pr-10 text-[#2A221D] cursor-pointer";
+const Select = ({ children, wrap = "", className = "", ...p }) => (
+  <div className={`relative ${wrap}`}>
+    <select {...p} className={`${selectCls} ${className}`}>{children}</select>
+    <ChevronDown className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#5C5048]" />
   </div>
 );
 
-const List = () => {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [cat, setCat] = useState("All");
-  const [loc, setLoc] = useState("All");
+function Browse() {
+  const options = useClassifiedOptions();
+  const [params, setParams] = useSearchParams();
+  const [items, setItems] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [q, setQ] = useState(params.get("q") || "");
+  const [area, setArea] = useState("");
+  const [only, setOnly] = useState([]);
+  const [sort, setSort] = useState("new");
+  const [shown, setShown] = useState(PAGE);
+  const [openFilters, setOpenFilters] = useState(false);
+  const category = params.get("category") || "";
 
-  useEffect(() => {
-    apiClient.get("/classifieds")
-      .then((r) => setItems(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
-  }, []);
+  useEffect(() => { apiClient.get("/classifieds").then((r) => setItems(r.data || [])).catch(() => setFailed(true)); }, []);
+  useEffect(() => { setShown(PAGE); }, [q, area, only, sort, category]);
 
-  const filtered = useMemo(() => items.filter((a) =>
-    (cat === "All" || a.category === cat) &&
-    (loc === "All" || a.location === loc) &&
-    (search === "" || (a.title || "").toLowerCase().includes(search.toLowerCase()))
-  ), [items, search, cat, loc]);
+  const pickCategory = (key) => setParams((p) => { if (key) p.set("category", key); else p.delete("category"); return p; }, { replace: true });
+
+  // Everything except the category, so each chip can say how many listings it would show
+  const base = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return (items || []).filter((c) => {
+      const text = `${c.title} ${c.description || ""} ${c.business?.name || ""}`.toLowerCase();
+      return words.every((w) => text.includes(w)) && (!area || c.location === area)
+        && only.every((k) => SHOW_ONLY.find((o) => o.key === k).test(c));
+    });
+  }, [items, q, area, only]);
+  const counts = useMemo(() => base.reduce((a, c) => ({ ...a, [c.category]: (a[c.category] || 0) + 1 }), {}), [base]);
+  const list = useMemo(() => {
+    const l = base.filter((c) => !category || c.category === category);
+    return sort === "price" ? [...l].sort((a, b) => priceOf(a) - priceOf(b)) : l;
+  }, [base, category, sort]);
+  // Paid places first (photos, then single lines), club notices last
+  const paid = list.filter((c) => c.featured && c.poster !== "club");
+  const strip = [...paid.filter((c) => c.format === "rich"), ...paid.filter((c) => c.format !== "rich"), ...list.filter((c) => c.poster === "club")];
+
+  const cats = options?.categories || [];
+  const icons = Object.fromEntries(cats.map((c) => [c.key, c.icon]));
+  const p = options?.prices;
+  const filtered = !!(q || area || only.length || category);
+  const clear = () => { setQ(""); setArea(""); setOnly([]); pickCategory(""); };
+  const chip = (on) => `shrink-0 rounded-full border px-4 min-h-[44px] text-sm font-medium transition-colors ${on ? "bg-[#2A221D] border-[#2A221D] text-white" : "bg-white border-[#DDD2C3] text-[#2A221D] hover:border-[#7A1C1C]"}`;
 
   return (
-    <section className="py-16 bg-cream">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="bg-white p-4 rounded-xl border border-amber-100 mb-8 grid md:grid-cols-4 gap-3">
-          <div className="relative md:col-span-2">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ads" className="w-full pl-9 pr-4 py-2.5 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" data-testid="classifieds-search" />
+    <div className="-mb-24 pb-24 bg-[#FBF7F1] text-[#2A221D]" data-testid="classifieds-page">
+      <section className="bg-[#7A1C1C]">
+        <div className="max-w-[1208px] mx-auto px-5 sm:px-6 pt-12 sm:pt-14 pb-10 sm:pb-12">
+          <p className="text-[13px] font-semibold tracking-[0.18em] uppercase text-[#E9C77B]">Community classifieds</p>
+          <h1 className="font-display font-semibold text-[34px] sm:text-[48px] leading-[1.15] text-[#FBF3E6] mt-4 max-w-[780px]">Buy, sell, rent and find help within the ICGD community</h1>
+          <div className="mt-6 sm:mt-7 grid grid-cols-1 sm:grid-cols-[1fr_220px_auto] gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-[18px] top-1/2 -translate-y-1/2 text-[#5C5048]" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tutors, rooms, catering, rides…" aria-label="Search listings"
+                className="w-full h-[52px] rounded-lg bg-white pl-[46px] pr-4 text-base text-[#2A221D] placeholder:text-[#7D7168]" data-testid="classifieds-search" />
+            </div>
+            <Select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Area" className="h-[52px]" data-testid="classifieds-area">
+              <option value="">All areas</option>
+              {(options?.areas || []).map((a) => <option key={a}>{a}</option>)}
+            </Select>
+            <Link to="/classified/post-ad" className={`${btn.gold} h-[52px] px-6`} data-testid="classifieds-post">+ Post a listing</Link>
           </div>
-          <select value={cat} onChange={(e) => setCat(e.target.value)} className="py-2.5 px-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] bg-white" data-testid="classifieds-filter-category">
-            {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
-          </select>
-          <select value={loc} onChange={(e) => setLoc(e.target.value)} className="py-2.5 px-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] bg-white" data-testid="classifieds-filter-location">
-            {LOCATIONS.map((c) => <option key={c}>{c}</option>)}
-          </select>
         </div>
-        {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-7 h-7 text-[#8B1A1A] animate-spin" /></div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-16 text-stone-500 border border-dashed border-stone-300 rounded-xl" data-testid="classifieds-empty">
-            No ads match your filters. <Link to="/classified/post-ad" className="text-[#8B1A1A] underline">Post the first ad</Link>.
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5" data-testid="classifieds-list">
-            {filtered.map((c) => <ClassifiedCard key={c.id} c={c} />)}
+      </section>
+
+      <div className="max-w-[1208px] mx-auto px-5 sm:px-6 pb-14">
+        <div className="pt-5 -mx-5 px-5 sm:mx-0 sm:px-0 flex sm:flex-wrap gap-2.5 overflow-x-auto scrollbar-hide pb-1" role="group" aria-label="Category">
+          <button type="button" onClick={() => pickCategory("")} aria-pressed={!category} className={chip(!category)} data-testid="chip-all">All · {base.length}</button>
+          {cats.map((c) => (
+            <button key={c.key} type="button" onClick={() => pickCategory(c.key)} aria-pressed={category === c.key} className={chip(category === c.key)} data-testid={`chip-${c.key}`}>{c.short} · {counts[c.key] || 0}</button>
+          ))}
+        </div>
+
+        {strip.length > 0 && (
+          <section className="mt-9" data-testid="featured-strip">
+            <div className="flex items-end justify-between gap-4 mb-4">
+              <h2 className="font-display font-semibold text-[28px] leading-tight text-[#7A1C1C]">Featured</h2>
+              <Link to="/member/dashboard#listings" className="text-sm font-semibold text-[#7A1C1C] underline underline-offset-2 text-right">Feature your listing for ${p?.feature ?? 50} / {p?.feature_days ?? 30} days</Link>
+            </div>
+            <div className="-mx-5 px-5 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-[18px] overflow-x-auto sm:overflow-visible snap-x scroll-pl-5 pb-2 scrollbar-hide">
+              {strip.map((c) => <FeaturedCard key={c.id} c={c} icon={icons[c.category]} />)}
+            </div>
+          </section>
+        )}
+
+        {items === null && !failed && <div className="py-24 flex justify-center"><Loader2 className="w-7 h-7 animate-spin text-[#7A1C1C]" aria-label="Loading listings" /></div>}
+        {failed && <p className={`${card} mt-10 p-8 text-center text-[#5C5048]`} role="alert">We couldn't load the listings. Please refresh the page in a moment.</p>}
+
+        {items?.length === 0 && (
+          <div className={`${card} mt-10 px-6 py-14 text-center`} data-testid="classifieds-empty">
+            <h2 className="font-display font-semibold text-[28px] text-[#7A1C1C]">Be the first to post</h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-[#5C5048] max-w-md mx-auto">The new classifieds board is open. Rooms, rides, tutors, furniture, jobs: if a neighbor could use it, list it here.</p>
+            <Link to="/classified/post-ad" className={`${btn.solid} mt-6`}>Post a listing</Link>
           </div>
         )}
+
+        {items?.length > 0 && (
+          <div className="mt-10 grid lg:grid-cols-[262px_1fr] gap-5 lg:gap-7 items-start">
+            <aside className={`${card} lg:p-5`}>
+              <button type="button" onClick={() => setOpenFilters(!openFilters)} aria-expanded={openFilters} className="lg:hidden w-full flex items-center justify-between px-4 min-h-[48px] font-semibold text-[15px]" data-testid="filters-toggle">
+                <span className="flex items-center gap-2"><SlidersHorizontal className="w-4 h-4" /> Filters{only.length ? ` · ${only.length}` : ""}</span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${openFilters ? "rotate-180" : ""}`} />
+              </button>
+              <div className={`${openFilters ? "block" : "hidden"} lg:block px-4 pb-4 lg:p-0`}>
+                <h2 className="hidden lg:block font-semibold text-[15px]">Filters</h2>
+                <fieldset className="lg:mt-3">
+                  <legend className="text-[13px] text-[#6F6259] mb-1">Show only</legend>
+                  {SHOW_ONLY.map((o) => (
+                    <label key={o.key} className="flex items-center gap-3 text-sm min-h-[30px] py-0.5 cursor-pointer">
+                      <input type="checkbox" checked={only.includes(o.key)} onChange={() => setOnly(only.includes(o.key) ? only.filter((k) => k !== o.key) : [...only, o.key])} className="w-[14px] h-[14px] accent-[#7A1C1C]" data-testid={`filter-${o.key}`} />{o.label}
+                    </label>
+                  ))}
+                </fieldset>
+                {filtered && <button type="button" onClick={clear} className="mt-3 text-sm font-semibold text-[#7A1C1C] underline underline-offset-2" data-testid="filters-clear">Clear all</button>}
+              </div>
+            </aside>
+
+            <section aria-label="Listings" className="min-w-0">
+              <div className="flex items-center justify-between gap-3 mb-3.5">
+                <p className="text-sm text-[#6F6259]" aria-live="polite" data-testid="classifieds-count">{list.length} listing{list.length === 1 ? "" : "s"} · {sort === "new" ? "newest first" : "lowest price first"}</p>
+                <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort" wrap="w-[158px] shrink-0" className="h-[44px] text-sm border border-[#DDD2C3]" data-testid="classifieds-sort">
+                  <option value="new">Newest first</option>
+                  <option value="price">Lowest price</option>
+                </Select>
+              </div>
+              {list.length === 0 ? (
+                <div className={`${card} px-6 py-12 text-center`} data-testid="classifieds-none">
+                  <p className="font-semibold">No listings match</p>
+                  <p className="text-sm text-[#5C5048] mt-1 mb-4">Try fewer words, another area, or all categories.</p>
+                  <button type="button" onClick={clear} className={btn.outline}>Clear filters</button>
+                </div>
+              ) : (
+                <ul className={`${card} divide-y divide-[#E8DFD3]`} data-testid="classifieds-list">
+                  {list.slice(0, shown).map((c) => (c.format === "rich" || c.poster === "club" ? <RichRow key={c.id} c={c} icon={icons[c.category]} /> : <SingleRow key={c.id} c={c} />))}
+                </ul>
+              )}
+              {list.length > shown && (
+                <div className="text-center mt-4"><button type="button" onClick={() => setShown(shown + PAGE)} className={`${btn.outline} px-7`} data-testid="classifieds-more">Load more listings</button></div>
+              )}
+            </section>
+          </div>
+        )}
+
+        <section className="mt-14 lg:-mx-8 rounded-2xl bg-[#F3EBDF] px-5 sm:px-8 py-8 flex flex-col lg:flex-row lg:items-center gap-6 lg:gap-9">
+          <div className="flex-1">
+            <h2 className="font-display font-semibold text-[26px] leading-tight">Post your own listing</h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-[#5C5048]">Members get one free single-line listing for their whole membership; Business members get one free listing with a photo. Extra listings: ${p?.single_month ?? 10} / month, or ${p?.rich_month ?? 25} / month for Business. Listings are reviewed within 48–72 hours.</p>
+          </div>
+          <div className="flex flex-wrap gap-3 shrink-0">
+            <Link to="/classified/post-ad" className={btn.solid}>Post a listing</Link>
+            <Link to="/membership" className={`${btn.outline} min-h-[46px] px-5 !bg-transparent hover:!bg-[#7A1C1C]`}>Become a member</Link>
+          </div>
+        </section>
       </div>
-    </section>
-  );
-};
-
-const CategoriesView = ({ items }) => (
-  <section className="py-16 bg-cream">
-    <div className="max-w-5xl mx-auto px-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4" data-testid="classifieds-categories">
-      {CATEGORIES.slice(1).map((c) => (
-        <Link to="/classified/all-ads" key={c} className="bg-white p-6 rounded-xl border border-amber-100 text-center card-hover block">
-          <div className="font-display text-2xl text-[#8B1A1A]">{c}</div>
-          <div className="text-sm text-stone-500 mt-1">{items.filter((a) => a.category === c).length} ads</div>
-        </Link>
-      ))}
     </div>
-  </section>
-);
-
-const LocationsView = ({ items }) => (
-  <section className="py-16 bg-cream">
-    <div className="max-w-5xl mx-auto px-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4" data-testid="classifieds-locations">
-      {LOCATIONS.slice(1).map((c) => (
-        <Link to="/classified/all-ads" key={c} className="bg-white p-6 rounded-xl border border-amber-100 text-center card-hover block">
-          <MapPin className="w-6 h-6 text-[#E07A1F] mx-auto mb-2" />
-          <div className="font-display text-xl text-stone-900">{c}</div>
-          <div className="text-sm text-stone-500 mt-1">{items.filter((a) => a.location === c).length} ads</div>
-        </Link>
-      ))}
-    </div>
-  </section>
-);
-
-const PostAd = () => {
-  const { isAuthed } = useMemberAuth();
-  const settings = useSiteSettings();
-  const [hp, setHp] = useState("");
-  const [form, setForm] = useState({ title: "", category: "Services", location: "Dayton", price: "", description: "", contact: "" });
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const { toast } = useToast();
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      await apiClient.post("/classifieds", {
-        title: form.title,
-        category: form.category,
-        location: form.location,
-        price: form.price || null,
-        description: form.description,
-        contact: form.contact,
-        [HONEYPOT_FIELD]: hp,
-      });
-      setSubmitted(true);
-      toast({ title: "Ad submitted!", description: "Your classified is under review and will go live once approved by the admin." });
-      setForm({ title: "", category: "Services", location: "Dayton", price: "", description: "", contact: "" });
-    } catch (err) {
-      toast({ title: "Couldn't post your ad", description: err?.response?.data?.detail || "Please try again or contact support.", variant: "destructive" });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  if (submitted) {
-    return (
-      <section className="py-20 bg-cream">
-        <div className="max-w-xl mx-auto px-6" data-testid="classifieds-success">
-          <div className="bg-white p-8 rounded-2xl border border-amber-100 text-center">
-            <CheckCircle2 className="w-14 h-14 text-emerald-500 mx-auto mb-4" />
-            <h2 className="font-display text-3xl text-[#8B1A1A] mb-2">Ad Submitted!</h2>
-            <p className="text-stone-600 mb-1">Your classified is in the queue and will appear on the public board once approved.</p>
-            <p className="text-stone-500 text-sm mb-6 flex items-center justify-center gap-1.5"><Clock className="w-4 h-4" /> Review typically takes 24–48 hours.</p>
-            <div className="flex justify-center gap-3">
-              <button onClick={() => setSubmitted(false)} className="px-5 py-2.5 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm font-medium">Post another</button>
-              <Link to="/classified/all-ads" className="px-5 py-2.5 border-2 border-[#8B1A1A] text-[#8B1A1A] hover:bg-[#8B1A1A] hover:text-amber-50 rounded-md text-sm font-medium transition">Browse Ads</Link>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  if (settings.classifieds_members_only && !isAuthed) {
-    return (
-      <section className="py-16 bg-cream px-6">
-        <SignInPrompt text="Posting classifieds is open to India Club members. Sign in to post your ad." />
-      </section>
-    );
-  }
-
-  return (
-    <section className="py-16 bg-cream">
-      <form onSubmit={submit} className="relative max-w-2xl mx-auto px-6 space-y-3" data-testid="classifieds-post-form">
-        <Honeypot value={hp} onChange={setHp} />
-        <div className="bg-white p-7 rounded-2xl border border-amber-100">
-          <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F] mb-2">POST A CLASSIFIED</div>
-          <h2 className="font-display text-3xl text-[#8B1A1A] mb-1">Reach 1000+ families</h2>
-          <p className="text-stone-500 text-sm mb-5">Your ad goes live after a brief admin review (24–48h).</p>
-          <div className="space-y-3">
-            <input data-testid="classifieds-input-title" required placeholder="Ad title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
-            <div className="grid grid-cols-2 gap-3">
-              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] bg-white" data-testid="classifieds-input-category">
-                {CATEGORIES.slice(1).map((c) => <option key={c}>{c}</option>)}
-              </select>
-              <select value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] bg-white" data-testid="classifieds-input-location">
-                {LOCATIONS.slice(1).map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </div>
-            <input placeholder="Price (e.g. $500) — optional" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" data-testid="classifieds-input-price" />
-            <textarea required rows={4} placeholder="Describe what you're selling, offering or looking for" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" data-testid="classifieds-input-description" />
-            <input required placeholder="Contact email or phone (visible after click)" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" data-testid="classifieds-input-contact" />
-            <button disabled={submitting} type="submit" className="w-full py-3.5 bg-[#8B1A1A] hover:bg-[#6f1414] disabled:opacity-70 text-amber-50 rounded-md font-medium flex items-center justify-center gap-2" data-testid="classifieds-submit">
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              {submitting ? "Submitting..." : "Post Ad"}
-            </button>
-          </div>
-        </div>
-      </form>
-    </section>
   );
-};
+}
 
+// Older menu links (categories, locations, all-ads, post-ads) keep working
 export default function ClassifiedPage() {
   const { sub } = useParams();
-  // Used by CategoriesView and LocationsView for per-category/location counts
-  const [items, setItems] = useState([]);
-  useEffect(() => {
-    apiClient.get("/classifieds")
-      .then((r) => setItems(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setItems([]));
-  }, []);
-
-  const header = {
-    undefined: { eyebrow: "BAZAAR", title: "Classifieds", subtitle: "Buy, sell, learn and connect within the ICGD community." },
-    categories: { eyebrow: "BROWSE", title: "All Categories" },
-    locations: { eyebrow: "BROWSE", title: "All Locations" },
-    "all-ads": { eyebrow: "BAZAAR", title: "All Advertisements" },
-    "post-ad": { eyebrow: "POST AN AD", title: "Post a Classified" },
-    "business-directory": { eyebrow: "COMMUNITY", title: "Business Directory" },
-  }[sub || "undefined"];
-
-  const render = () => {
-    switch (sub) {
-      case "categories": return <CategoriesView items={items} />;
-      case "locations": return <LocationsView items={items} />;
-      case "all-ads": return <List />;
-      case "post-ad": return <PostAd />;
-      case "business-directory": return <Navigate to="/business-directory" replace />;
-      default: return <List />;
-    }
-  };
-  return (<><PageHeader {...header} image="https://images.unsplash.com/photo-1651512186979-737021ace442?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" />{render()}</>);
+  if (sub === "business-directory") return <Navigate to="/business-directory" replace />;
+  if (sub === "post-ad" || sub === "post-ads") return <ClassifiedPostPage />;
+  return <Browse />;
 }

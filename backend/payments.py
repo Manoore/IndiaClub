@@ -1,7 +1,8 @@
 """Card payments through Stripe Checkout (the Stripe-hosted payment page).
 
 Anything the site sells can be paid by card: ticket orders (with any membership, donation and fee
-contribution in them), memberships and renewals, membership upgrades, sponsorships and donations.
+contribution in them), memberships and renewals, membership upgrades, sponsorships, donations and
+classifieds extras (extra listings and featured slots).
 
 How a payment is confirmed (any one of these is enough, and each is safe to repeat):
 1. The buyer returns from Stripe and the site asks Stripe whether the session was paid.
@@ -30,6 +31,7 @@ from admin_access import admin_guard
 from audit import audit
 from auth import decode_token
 from checkout import apply_order_payment
+from classifieds import apply_order_status
 from database import db
 from membership_service import apply_payment_status, log_history
 from sponsorships import apply_sponsorship_payment
@@ -37,7 +39,7 @@ from sponsorships import apply_sponsorship_payment
 log = logging.getLogger("payments")
 
 STRIPE_API = os.environ.get("STRIPE_API_BASE", "https://api.stripe.com/v1")  # overridable for local tests
-KINDS = ("order", "membership", "upgrade", "sponsorship", "donation")
+KINDS = ("order", "membership", "upgrade", "sponsorship", "donation", "classified")
 OPEN_STATUSES = ("pending", "awaiting_check", "failed", None, "")
 SESSION_MINUTES = 60  # an unpaid checkout page expires after this; held tickets are then released
 DEFAULT_SITE = "https://india-club-self.vercel.app"
@@ -162,6 +164,13 @@ async def load_payable(kind: str, ref: str) -> dict:
         return {"kind": kind, "ref": ref, "doc": s, "amount": _money(s.get("amount")), "status": s.get("payment_status"),
                 "email": s.get("email"), "name": s.get("contact_name"), "lines": [(label, float(s.get("amount") or 0))],
                 "label": label, "stripe": s.get("stripe") or {}}
+    if kind == "classified":
+        o = await db.classified_orders.find_one({"id": ref})
+        if not o:
+            raise HTTPException(404, "Listing order not found")
+        return {"kind": kind, "ref": ref, "doc": o, "amount": _money(o.get("amount")), "status": o.get("payment_status"),
+                "email": o.get("email"), "name": o.get("name"), "lines": [tuple(l) for l in o.get("lines") or []],
+                "label": f"Classifieds: {o.get('listing_title', '')}", "stripe": o.get("stripe") or {}}
     d = await db.donations.find_one({"id": ref})
     if not d or d.get("order_id"):
         raise HTTPException(404, "Donation not found")
@@ -191,6 +200,8 @@ async def _save_stripe(p: dict, info: dict):
         await db.members.update_one({"id": mid}, {"$set": {"membership.upgrades": ups}})
     elif kind == "sponsorship":
         await db.sponsorships.update_one({"id": ref}, {"$set": {"stripe": info}})
+    elif kind == "classified":
+        await db.classified_orders.update_one({"id": ref}, {"$set": {"stripe": info}})
     else:
         await db.donations.update_one({"id": ref}, {"$set": {"stripe": info}})
 
@@ -225,6 +236,8 @@ async def apply_result(kind: str, ref: str, status: str, actor: str = "stripe") 
     elif kind == "sponsorship":
         await db.sponsorships.update_one({"id": ref}, {"$set": {"payment_method": "stripe"}})
         await apply_sponsorship_payment(p["doc"], status, actor)
+    elif kind == "classified":
+        await apply_order_status(p["doc"], status, actor)
     else:
         await db.donations.update_one({"id": ref}, {"$set": {"payment_status": status, "payment_method": "stripe"}})
 
@@ -297,6 +310,11 @@ async def start_checkout(body: CheckoutStart, request: Request, authorization: O
         if not mid or body.ref.partition(":")[0] != mid:
             raise HTTPException(401, "Sign in to pay for your membership")
     p = await load_payable(body.kind, body.ref)
+    if body.kind == "classified":
+        mid = decode_token(authorization.split(" ", 1)[1].strip(), expected_typ="member") \
+            if authorization and authorization.startswith("Bearer ") else None
+        if not mid or p["doc"].get("member_id") != mid:
+            raise HTTPException(401, "Sign in to pay for your listing")
     if p["status"] == "paid":
         raise HTTPException(400, "This has already been paid")
     if p["status"] in ("refunded", "cancelled"):
@@ -372,7 +390,8 @@ def verify_signature(payload: bytes, header: str, secret: str, tolerance: int = 
 
 async def _find_by_payment_intent(pi: str):
     for kind, coll, path in (("order", "ticket_orders", "stripe.payment_intent"), ("sponsorship", "sponsorships", "stripe.payment_intent"),
-                             ("donation", "donations", "stripe.payment_intent")):
+                             ("donation", "donations", "stripe.payment_intent"),
+                             ("classified", "classified_orders", "stripe.payment_intent")):
         d = await db[coll].find_one({path: pi})
         if d:
             return kind, d["id"]
@@ -441,7 +460,8 @@ async def reconcile_pending(max_age_days: int = 3) -> int:
         return 0
     since = datetime.utcnow() - timedelta(days=max_age_days)
     targets = []
-    for kind, coll in (("order", "ticket_orders"), ("sponsorship", "sponsorships"), ("donation", "donations")):
+    for kind, coll in (("order", "ticket_orders"), ("sponsorship", "sponsorships"), ("donation", "donations"),
+                       ("classified", "classified_orders")):
         async for d in db[coll].find({"stripe.session_id": {"$exists": True}, "stripe.created_at": {"$gte": since},
                                       "payment_status": {"$in": ["pending", "awaiting_check", "failed"]}}):
             targets.append((kind, d["id"], d["stripe"]["session_id"]))

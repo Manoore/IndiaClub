@@ -6,7 +6,8 @@ One engine prices both the live quote and the purchase, so what the buyer sees i
 Rules (ICGD pricing requirements):
 - Periods (Early Bird, Regular, At the Door...) are enforced by the server in America/New_York time.
 - Member pricing comes from verified records: the signed-in buyer ("self") and their approved family
-  members if the membership covers family. Guests always pay the non-member price.
+  members if the membership covers family. Guests pay the non-member price, except that a Business
+  member names up to 4 guests per event at the member price.
 - Membership status is checked at purchase time; a membership bought in the same checkout counts.
 - Sponsor perks apply only to people named on an active sponsorship, once per event.
 - Promo codes discount ticket charges only (never donations, dues or fees); one code per order.
@@ -25,7 +26,8 @@ from audit import audit
 from auth import decode_token
 from database import db
 from family_tickets import age_band, age_on, new_ticket_code
-from membership_rules import FREE_PLAN, LIFETIME_PLAN, family_enabled, member_ticket_limit, paid_member
+from membership_rules import (CARD_ONLY_MESSAGE, FREE_PLAN, LIFETIME_PLAN, card_only, family_enabled, member_guest_limit,
+                              member_ticket_limit, paid_member)
 from membership_service import log_history, parse_dt, plan_purchase, promo_snapshot, record_promotion_use
 from models import gen_id
 from sponsorships import valid_sponsor
@@ -276,7 +278,7 @@ async def _membership_line(member: Optional[dict], choice: MembershipChoice) -> 
         if not tier:
             raise HTTPException(400, "Choose a membership type")
         if tier.get("slug") == "student":
-            raise HTTPException(400, "Youth memberships need school details. Please join from the Membership page.")
+            raise HTTPException(400, "Student memberships need school details. Please join from the Membership page.")
     cur = _current(member.get("membership") or {}, datetime.utcnow())
     if cur.get("lifetime"):
         raise HTTPException(400, "Lifetime members never need to renew")
@@ -370,7 +372,7 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
 
     mem = _current((member or {}).get("membership") or {}, now_utc)
     is_member, covers_family = paid_member(mem), family_enabled(mem)
-    ticket_allowance = member_ticket_limit(mem)
+    ticket_allowance, guest_allowance = member_ticket_limit(mem), member_guest_limit(mem)
     membership_line = None
     if body.membership:
         membership_line = await _membership_line(member, body.membership)
@@ -378,6 +380,7 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
         is_member = is_member or paid_member(provisional)
         covers_family = covers_family or family_enabled(provisional)
         ticket_allowance = max(ticket_allowance, member_ticket_limit(provisional))
+        guest_allowance = max(guest_allowance, member_guest_limit(provisional))
         buyer_plan, buyer_tier = membership_line["plan"], membership_line["tier"]
     else:
         buyer_plan, buyer_tier = mem.get("plan"), mem.get("tier")
@@ -419,7 +422,7 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
     used_people = await _sponsor_people_used(event["id"], sponsor["id"]) if sponsor else set()
     # What this member already holds for the event: each person gets one ticket, and member-priced
     # tickets count against the membership's allowance across all their orders
-    held_self, held_family, member_tickets_used = False, set(), 0
+    held_self, held_family, member_tickets_used, member_guests_used = False, set(), 0, 0
     if member:
         async for o in db.ticket_orders.find({"event_id": event["id"], "member_id": member["id"],
                                               "payment_status": {"$nin": INACTIVE_ORDER}}):
@@ -429,7 +432,10 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
                 if t.get("family_member_id"):
                     held_family.add(t["family_member_id"])
                 if t.get("category") == "member":
-                    member_tickets_used += 1
+                    if t.get("kind") == "guest":
+                        member_guests_used += 1
+                    else:
+                        member_tickets_used += 1
 
     lines, seen_fam, seen_people, self_count = [], set(), set(), 0
     for a in raw:
@@ -509,6 +515,7 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
     legacy_sponsor = sponsor is not None and period is None
     tickets_subtotal, member_savings = 0.0, 0.0
     allowance_left = max(0, ticket_allowance - member_tickets_used)
+    guests_left = max(0, guest_allowance - member_guests_used) if body.attendees else 0  # guests must be named
     for l in lines:
         t = types_by_id[l["ticket_type_id"]]
         nm, mp = period_prices(t, period, now_utc)
@@ -518,9 +525,15 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
             eligible = False
         elif eligible:
             allowance_left -= 1
+        guest_perk = l["kind"] == "guest" and guests_left > 0
+        if guest_perk:
+            guests_left -= 1
+            eligible = True
         price = mp if eligible else nm
         category = "member" if eligible else "non_member"
         reason = "Member price" if eligible else "Non-member price"
+        if guest_perk:
+            reason = "Business member's guest: member price"
         if over_limit:
             reason = f"Member ticket limit reached ({ticket_allowance} per event)"
         if l["kind"] == "family":
@@ -609,7 +622,8 @@ async def build_checkout(event: dict, body: CheckoutRequest, member: Optional[di
         "notices": notices, "membership_offer": offer,
         "is_member": is_member,
         "member_tickets": {"limit": ticket_allowance, "used": member_tickets_used,
-                           "this_order": sum(1 for l in lines if l.get("category") == "member")} if member else None,
+                           "this_order": sum(1 for l in lines if l.get("category") == "member" and l["kind"] != "guest"),
+                           "guests": guest_allowance, "guests_used": member_guests_used} if member else None,
         "sponsor": {"id": sponsor["id"], "company": sponsor.get("company"), "tier": sponsor.get("tier"),
                     "code": sponsor.get("sponsor_code")} if sponsor else None,
     }
@@ -672,6 +686,11 @@ async def purchase_tickets(event_id: str, body: CheckoutRequest, authorization: 
         # Every ticket belongs to an account, so buyers can find, download and manage their tickets later
         raise HTTPException(401, "Please sign in or create a free account to get tickets.")
     q = await build_checkout(event, body, member, strict=True)
+    mp = q["membership"]
+    if mp and q["total"] > 0 and body.payment_method != "stripe" and card_only(mp["plan"], mp.get("tier")):
+        from payments import configured
+        if configured():
+            raise HTTPException(400, CARD_ONLY_MESSAGE + " Choose card to add it to this order.")
     return await _create_order(event, body, member, q, payment_method=body.payment_method, actor="buyer")
 
 

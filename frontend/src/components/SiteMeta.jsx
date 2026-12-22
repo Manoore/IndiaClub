@@ -7,11 +7,11 @@ const HOME_TITLE = `${SITE} — Celebrating Heritage Since 1967`;
 
 const SECTIONS = {
   about: { title: "About Us", description: "Mission, history, leadership and constitution of the India Club of Greater Dayton, serving the community since 1967." },
-  membership: { title: "Membership", description: "Join India Club of Greater Dayton — Individual, Youth, Family and Business memberships with member pricing on every event." },
+  membership: { title: "Membership", description: "Join India Club of Greater Dayton — Student, Individual, Family and Business memberships with member pricing on every event." },
   events: { title: "Events", description: "Diwali, DIFI, picnics, Golden Jewels, Rising Stars and more — the India Club of Greater Dayton events calendar." },
   programs: { title: "Programs", description: "Scholarships, youth and community programs run by the India Club of Greater Dayton." },
   sponsorship: { title: "Sponsorship", description: "Become an annual Platinum, Gold, Silver or Bronze sponsor, or donate to the India Club of Greater Dayton." },
-  classified: { title: "Classifieds", description: "Community classifieds and business directory for the Indian-American community in Greater Dayton." },
+  classified: { title: "Classifieds", description: "Buy, sell, rent and find help within the India Club community in Greater Dayton: housing, services, classes, jobs, rides and more." },
   gallery: { title: "Gallery", description: "Photos from India Club of Greater Dayton festivals and events." },
   contact: { title: "Contact", description: "Get in touch with the India Club of Greater Dayton." },
   login: { title: "Member Login", description: "Sign in to your India Club of Greater Dayton account." },

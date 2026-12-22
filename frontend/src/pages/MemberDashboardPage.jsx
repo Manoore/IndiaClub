@@ -23,6 +23,7 @@ import {
 import PerksSection from "../components/PerksSection";
 import FamilySection from "../components/FamilySection";
 import MyTicketsSection from "../components/MyTicketsSection";
+import MyListingsSection from "../components/MyListingsSection";
 import MyBusinessSection from "../components/MyBusinessSection";
 import MembershipTermNote, { fmtLongDate } from "../components/MembershipTermNote";
 import ChangeTierDialog from "../components/ChangeTierDialog";
@@ -84,7 +85,7 @@ const PAYMENT_INSTRUCTIONS = {
   },
   check: {
     title: "Pay by Check",
-    body: "Mail your check payable to 'India Club of Greater Dayton' to: ICGD, PO Box, Dayton, OH. Please include your full name on the memo line.",
+    body: "Mail your check payable to 'India Club of Greater Dayton' to: ICGD, PO Box, Dayton, OH. Please include your full name on the memo line. Your Business membership starts once the check arrives.",
   },
   other: {
     title: "Alternative Payment",
@@ -331,7 +332,7 @@ const SubscriptionSummary = ({ membership: m, plans , memberId }) => {
   const plan = plans.find((p) => p.slug === m.plan);
   const tier = (plan?.tiers || []).find((t) => t.slug === m.tier);
   const planName = m.lifetime ? "Lifetime (legacy)" : plan?.name || (m.plan || "").replace(/^\w/, (c) => c.toUpperCase());
-  const tierName = tier?.name || (m.tier === "student" ? "Youth" : m.tier ? m.tier.replace(/^\w/, (c) => c.toUpperCase()) : null);
+  const tierName = tier?.name || (m.tier === "student" ? "Student" : m.tier ? m.tier.replace(/^\w/, (c) => c.toUpperCase()) : null);
   const isFree = m.plan === "free";
   const fee = m.lifetime || isFree ? 0 : tier ? tier.price : plan?.price;
   const donation = Number(m.donation_amount || 0);
@@ -553,7 +554,7 @@ export default function MemberDashboardPage() {
                     <div className="font-medium text-emerald-900">{isFreePlan ? "You're a free India Club member!" : "You're an active India Club member!"}</div>
                     {isFreePlan ? (
                       <div className="text-sm text-emerald-900/90 mt-1">
-                        You get the Vibrant Dayton eNewsletter, select events and discounted classifieds. Upgrade for member
+                        You get the Vibrant Dayton eNewsletter, select events, and you can contact sellers in the classifieds. Upgrade for member
                         pricing on all events.
                       </div>
                     ) : (
@@ -610,6 +611,7 @@ export default function MemberDashboardPage() {
             />
           )}
           <MyTicketsSection />
+          <MyListingsSection />
           {(member.membership?.plan === "business" || member.membership?.tier === "business") && <MyBusinessSection />}
 
           {/* Profile + Password */}

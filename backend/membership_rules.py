@@ -60,6 +60,7 @@ def default_settings(plan: Optional[str], tier: Optional[str]) -> dict:
         "term_years": MULTI_YEAR_TIERS.get(tier, 1) if plan == "extended" else 1,
         "family_size": people,  # people the membership covers, including the member
         "member_tickets": people if member_pricing else 0,  # member-priced tickets per event
+        "member_guests": 4 if "business" in (plan, tier) else 0,  # named guests at the member price, per event
     }
 
 
@@ -83,6 +84,19 @@ def family_size(membership: Optional[dict]) -> int:
 def member_ticket_limit(membership: Optional[dict]) -> int:
     """Member-priced tickets a membership gets per event (the member plus covered family)."""
     return _int_setting(membership, "member_tickets") if paid_member(membership) else 0
+
+
+def member_guest_limit(membership: Optional[dict]) -> int:
+    """Named guests who also get the member price, per event (Business members bring 4)."""
+    return _int_setting(membership, "member_guests") if paid_member(membership) else 0
+
+
+CARD_ONLY_MESSAGE = "Student, Individual and Family memberships are paid by card online."
+
+
+def card_only(plan: Optional[str], tier: Optional[str]) -> bool:
+    """Annual Student, Individual and Family memberships; Business may also pay by check."""
+    return plan == "regular" and tier != "business"
 
 
 def paid_member(membership: Optional[dict]) -> bool:

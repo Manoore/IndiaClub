@@ -61,12 +61,11 @@ export const NAV = [
     ],
   },
   {
-    label: "Classified", to: "/classified",
+    label: "Classifieds", to: "/classified",
     children: [
-      { label: "All Categories", to: "/classified/categories" },
-      { label: "All Locations", to: "/classified/locations" },
-      { label: "All Advertisements", to: "/classified/all-ads" },
-      { label: "Post Ad", to: "/classified/post-ad" },
+      { label: "Browse listings", to: "/classified" },
+      { label: "Post a listing", to: "/classified/post-ad" },
+      { label: "My listings", to: "/member/dashboard#listings" },
       { label: "Business Directory", to: "/business-directory" },
     ],
   },

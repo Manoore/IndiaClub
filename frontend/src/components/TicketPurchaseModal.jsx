@@ -106,7 +106,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
   const totalTickets = named ? attendees.length : items.reduce((s, i) => s + i.qty, 0);
   const setQty = (id, q) => setQuantities((prev) => ({ ...prev, [id]: Math.max(0, q) }));
 
-  // Membership choices offered in checkout (Youth needs school details, so it's joined from the Membership page)
+  // Membership choices offered in checkout (Student needs school details, so it's joined from the Membership page)
   const membershipOptions = useMemo(() => plans.flatMap((p) => {
     if (["free", "lifetime", "honorary"].includes(p.slug)) return [];
     if ((p.tiers || []).length) return p.tiers.filter((t) => t.slug !== "student").map((t) => ({ plan: p.slug, tier: t.slug, label: `${t.name}`, price: t.price, years: t.term_years }));
@@ -270,15 +270,16 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
                 sponsorPeople={sponsor?.people || []}
                 sponsorLabel={sponsor?.tier || "sponsor"}
                 familyEnabled={!!member?.family_enabled}
+                guestHint={mem.status === "active" && (mem.plan === "business" || mem.tier === "business") ? "first 4 at member price" : undefined}
                 onAddFamily={() => { onClose(); nav("/member/dashboard#family"); }}
               />
               {quote?.member_tickets?.limit > 0 && (
                 <div className="text-xs text-emerald-800 mt-2" data-testid="member-ticket-allowance">
                   Your membership includes {quote.member_tickets.limit} member-price ticket{quote.member_tickets.limit === 1 ? "" : "s"} per event
-                  {quote.member_tickets.used > 0 ? ` (${quote.member_tickets.used} already booked)` : ""}. Guests pay the non-member price.
+                  {quote.member_tickets.used > 0 ? ` (${quote.member_tickets.used} already booked)` : ""}. {quote.member_tickets.guests > 0 ? `You can also name ${Math.max(0, quote.member_tickets.guests - quote.member_tickets.guests_used)}${quote.member_tickets.guests_used > 0 ? " more" : ""} guests at the member price; other guests pay the non-member price.` : "Guests pay the non-member price."}
                 </div>
               )}
-              <div className="text-[11px] text-stone-400 mt-2">Members and the family members their membership covers get member prices; guests pay the non-member price. Verified kids aged 3–11 pay the child price; under 3 enter free.</div>
+              <div className="text-[11px] text-stone-400 mt-2">Members and the family members their membership covers get member prices; other guests pay the non-member price. Verified kids aged 3–11 pay the child price; under 3 enter free.</div>
             </div>
           )}
 
@@ -440,7 +441,7 @@ export default function TicketPurchaseModal({ event, onClose, onSuccess }) {
           {totalTickets > 0 && (!quote || quote.total > 0) && (
             <div className="pt-3 border-t border-stone-100">
               <div className="text-xs font-cinzel tracking-wider text-stone-500 mb-2">PAYMENT</div>
-              <PaymentMethodPicker value={buyer.payment_method} onChange={(v) => setBuyer({ ...buyer, payment_method: v })} options={["stripe", "check", "cash"]} testidPrefix="pay" />
+              <PaymentMethodPicker value={buyer.payment_method} onChange={(v) => setBuyer({ ...buyer, payment_method: v })} options={membership?.plan === "regular" && membership.tier !== "business" ? ["stripe"] : ["stripe", "check", "cash"]} testidPrefix="pay" />
               {options?.fee_mode === "voluntary" && quote?.suggested_fee > 0 && (
                 <label className="mt-3 flex items-start gap-2 text-sm text-stone-700">
                   <input type="checkbox" checked={coverFees} onChange={(e) => setCoverFees(e.target.checked)} className="w-4 h-4 mt-0.5 accent-[#8B1A1A]" data-testid="cover-fees" />

@@ -16,7 +16,7 @@ const CARDS = [
   { key: "news", label: "News", icon: Newspaper, color: "#E07A1F", to: "/admin/news", area: "content" },
   { key: "gallery", label: "Gallery", icon: Image, color: "#C9A961", to: "/admin/gallery", area: "content" },
   { key: "sponsors", label: "Sponsors", icon: Building2, color: "#2E5E3E", to: "/admin/sponsors", area: "sponsors" },
-  { key: "classifieds_pending", label: "Pending Ads", icon: Tag, color: "#8B1A1A", to: "/admin/classifieds", area: "content" },
+  { key: "classifieds_pending", label: "Classifieds to Review", icon: Tag, color: "#8B1A1A", to: "/admin/classifieds", area: ["content", "classifieds"] },
   { key: "registrations", label: "Event Registrations", icon: Award, color: "#E07A1F", to: "/admin/event-registrations", area: "events" },
   { key: "sponsorships_pending", label: "Sponsorships Awaiting Payment", icon: Handshake, color: "#E07A1F", to: "/admin/sponsorships?status=pending", area: "sponsors" },
   { key: "sponsorships_active", label: "Active Sponsorships", icon: Handshake, color: "#2E5E3E", to: "/admin/sponsorships?status=active", area: "sponsors" },
@@ -37,7 +37,7 @@ export default function Dashboard() {
         <p className="text-stone-500 mt-1">Quick snapshot of everything happening at India Club.</p>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        {CARDS.filter((c) => can(c.area)).map((c) => {
+        {CARDS.filter((c) => can(...[].concat(c.area))).map((c) => {
           const Icon = c.icon;
           return (
             <Link key={c.key} to={c.to} className="block p-5 bg-white border border-stone-200 rounded-xl card-hover hover:border-[#8B1A1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B1A1A]" data-testid={`dash-card-${c.key}`}>
@@ -57,7 +57,7 @@ export default function Dashboard() {
           <p className="text-amber-50/80">You're managing India Club of Greater Dayton. Browse the sidebar to manage content, partners, and review submissions.</p>
           <div className="mt-5 flex gap-2 flex-wrap">
             <a href="/admin/events" className="px-4 py-2 bg-[#E07A1F] hover:bg-[#c66c1a] rounded text-sm font-medium transition">Manage Events</a>
-            <a href="/admin/classifieds" className="px-4 py-2 bg-white/10 hover:bg-white/20 rounded text-sm font-medium transition">Review Pending Ads</a>
+            <a href="/admin/classifieds" className="px-4 py-2 bg-white/10 hover:bg-white/20 rounded text-sm font-medium transition">Review classifieds</a>
           </div>
         </div>
         <div className="p-6 bg-white border border-stone-200 rounded-2xl">

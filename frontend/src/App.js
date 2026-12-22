@@ -18,6 +18,8 @@ import MembershipPage from "./pages/MembershipPage";
 import ProgramsPage from "./pages/ProgramsPage";
 import SponsorshipPage from "./pages/SponsorshipPage";
 import ClassifiedPage from "./pages/ClassifiedPage";
+import ClassifiedListingPage from "./pages/ClassifiedListingPage";
+import ClassifiedPostPage from "./pages/ClassifiedPostPage";
 import BusinessDirectoryPage from "./pages/BusinessDirectoryPage";
 import BusinessPage from "./pages/BusinessPage";
 import MagazinePage from "./pages/MagazinePage";
@@ -83,6 +85,8 @@ function AppRoutes() {
         <Route path="/sponsorship" element={<SponsorshipPage />} />
         <Route path="/sponsorship/:sub" element={<SponsorshipPage />} />
         <Route path="/classified" element={<ClassifiedPage />} />
+        <Route path="/classified/listing/:id" element={<ClassifiedListingPage />} />
+        <Route path="/classified/edit/:id" element={<ClassifiedPostPage />} />
         <Route path="/classified/:sub" element={<ClassifiedPage />} />
         <Route path="/business-directory" element={<BusinessDirectoryPage />} />
         <Route path="/business/:slug" element={<BusinessPage />} />

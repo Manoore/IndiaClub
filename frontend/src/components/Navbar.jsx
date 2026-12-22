@@ -36,7 +36,7 @@ export default function Navbar() {
             <span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> contact@indiaclubdayton.org</span>
           </div>
           <div className="flex items-center gap-4">
-            <Link to="/classified/all-ads" className="hover:text-amber-200 transition">Classifieds</Link>
+            <Link to="/classified" className="hover:text-amber-200 transition">Classifieds</Link>
             <Link to="/sponsorship/donate" className="hover:text-amber-200 transition">Donate</Link>
             <Link to="/sponsorship/become-sponsor" className="hover:text-amber-200 transition">Advertise With Us</Link>
             {isAuthed ? (

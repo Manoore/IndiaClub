@@ -10,7 +10,7 @@ from admin_access import admin_guard
 from auth import decode_token
 from database import db
 from membership_rules import (
-    APPLIES_TO, LIFETIME_PLAN, compute_term, end_of_day, family_enabled, find_promotion, promotion_state, to_date,
+    APPLIES_TO, CARD_ONLY_MESSAGE, LIFETIME_PLAN, card_only, compute_term, end_of_day, family_enabled, find_promotion, promotion_state, to_date,
 )
 from models import gen_id
 
@@ -125,6 +125,8 @@ async def apply_payment_status(member: dict, status: str, actor: str) -> dict:
         update.update({"membership.paid_at": now, "membership.end_date": new_end, "membership.term_rule": term["rule"]})
         if term["promotion"]:
             update["membership.promotion"] = term["promotion"]
+        if mem.get("status") == "pending":  # Business membership that was waiting for its check
+            update["membership.status"] = "active"
     await db.members.update_one({"id": member["id"]}, {"$set": update})
     await log_history(member["id"], "payment", actor, payment_status=status,
                       previous_payment_status=mem.get("payment_status"),
@@ -187,6 +189,11 @@ async def change_tier(body: TierChange, authorization: Optional[str] = Header(No
     if body.payment_method not in ("stripe", "paypal", "check", "other"):
         raise HTTPException(400, "Invalid payment method")
     m, mem, plan = await _load_change(mid, body.tier)
+    from payments import configured
+    if body.payment_method != "stripe" and card_only(mem.get("plan"), body.tier) and configured():
+        old, new = _tier_price(plan, mem.get("tier")), _tier_price(plan, body.tier)
+        if (new or 0) > (old or 0):
+            raise HTTPException(400, CARD_ONLY_MESSAGE)
     now = datetime.utcnow()
     cur, target = mem.get("tier"), body.tier
     if target == cur:

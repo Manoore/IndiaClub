@@ -92,7 +92,7 @@ export default function ChangeTierDialog({ membership, plan, initialTier, onClos
         {quote?.kind === "upgrade" && quote.amount > 0 && (
           <div>
             <div className="text-xs text-stone-500 mb-1.5">How will you pay the difference?</div>
-            <PaymentMethodPicker value={method} onChange={setMethod} options={["stripe", "check"]} testidPrefix="change-tier-pay" />
+            <PaymentMethodPicker value={method} onChange={setMethod} options={tier === "business" ? ["stripe", "check"] : ["stripe"]} testidPrefix="change-tier-pay" />
           </div>
         )}
 

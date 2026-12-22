@@ -10,10 +10,13 @@ const ENTITIES = [
   { v: "membership_plan", l: "Membership plans" },
   { v: "sponsorship_plan", l: "Sponsorship levels" },
   { v: "sponsorship", l: "Sponsorships" },
+  { v: "classified", l: "Classifieds" },
 ];
 const ACTION_LABEL = {
   create: "Created", update: "Changed", delete: "Deleted", duplicate: "Duplicated", comp: "Complimentary tickets",
   price_adjustment: "Price adjusted", payment_status: "Payment status", named_people: "Named people",
+  approve: "Approved", reject: "Rejected", remove: "Removed", feature: "Featured", unfeature: "Stopped featuring", submit: "Submitted", save_draft: "Draft saved",
+  extras_paid: "Extras paid", extras_refunded: "Extras refunded", reports_cleared: "Reports cleared", allowance: "Extra listings",
 };
 const FIELD_LABEL = {
   ticket_types: "Ticket prices", price_periods: "Registration periods", promo_codes: "Promo codes", sponsor_perks: "Sponsor perks",

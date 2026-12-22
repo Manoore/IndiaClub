@@ -42,7 +42,15 @@ export default function PaymentMethodPicker({ value, onChange, options = ["strip
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const shown = options.filter((o) => o !== "stripe" || card);
+  // If a choice stops being offered (e.g. check after switching from Business), move to the first one that is
+  const key = options.join();
+  useEffect(() => {
+    if (card !== null && value && !options.includes(value)) onChange(card ? options[0] : options.find((o) => o !== "stripe") || "check");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, value, card]);
+  // Card-only purchases can still be paid by check while card payments are switched off
+  const usable = options.filter((o) => o !== "stripe" || card);
+  const shown = usable.length || card === null ? usable : ["check"];
   return (
     <div>
       <div className={`grid gap-2 ${shown.length >= 3 ? "grid-cols-3" : "grid-cols-2"}`}>

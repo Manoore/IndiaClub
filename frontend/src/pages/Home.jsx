@@ -9,6 +9,7 @@ import { useSiteSettings } from "../api/SiteSettingsContext";
 import { apiClient } from "../api/client";
 import TicketPurchaseModal from "../components/TicketPurchaseModal";
 import HomeMagazine from "../components/HomeMagazine";
+import { CategoryPill, ListingPhoto, ago, listingPath, meta } from "../components/ClassifiedParts";
 
 const SectionHeader = ({ eyebrow, title, subtitle, center = false }) => (
   <div className={`mb-10 ${center ? "text-center mx-auto max-w-3xl" : ""}`}>
@@ -143,7 +144,7 @@ export default function Home() {
               ? { to: "/member/dashboard", icon: UserPlus, eyebrow: "MEMBERSHIP", title: "Your membership", text: "See your membership, family, tickets and renewal date on your dashboard.", cta: "Open my dashboard" }
               : { to: cta.to, icon: UserPlus, eyebrow: "MEMBERSHIP", title: cta.state === "expired" ? "Renew your membership" : cta.state === "free" ? "Upgrade your membership" : "Join India Club", text: "Member pricing on every event, voting rights and a 1000+ family community.", cta: cta.label },
             { to: "/sponsorship/become-sponsor", icon: Handshake, eyebrow: "SPONSOR", title: "Support the community", text: "Annual Platinum, Gold, Silver and Bronze sponsorships for local businesses.", cta: "Become a sponsor" },
-            { to: "/business-directory", icon: Store, eyebrow: "COMMUNITY", title: "Classifieds & directory", text: "Find community businesses, services, housing and more.", cta: "Explore community", extra: { to: "/classified/all-ads", label: "Classifieds" } },
+            { to: "/business-directory", icon: Store, eyebrow: "COMMUNITY", title: "Classifieds & directory", text: "Find community businesses, services, housing and more.", cta: "Explore community", extra: { to: "/classified", label: "Classifieds" } },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -294,28 +295,22 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-6">
           <div className="flex items-end justify-between flex-wrap gap-4 mb-10">
             <SectionHeader eyebrow="COMMUNITY" title="Latest Classifieds" />
-            <Link to="/classified/all-ads" className="inline-flex items-center gap-1 text-[#8B1A1A] hover:text-[#E07A1F] font-medium">Browse all <ArrowRight className="w-4 h-4" /></Link>
+            <Link to="/classified" className="inline-flex items-center gap-1 text-[#8B1A1A] hover:text-[#E07A1F] font-medium">Browse all <ArrowRight className="w-4 h-4" /></Link>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5" data-testid="home-classifieds">
             {classifieds.slice(0, 6).map((c) => (
-              <div key={c.id} className="flex gap-4 p-3 bg-white rounded-xl border border-stone-200 card-hover">
-                <img src={c.image_url || "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=600"} alt={c.title} className="w-28 h-28 rounded-lg object-cover" />
-                <div className="flex-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8B1A1A] font-medium">{c.category}</span>
-                    <span className="text-stone-400">{c.created_at ? new Date(c.created_at).toLocaleDateString() : ""}</span>
-                  </div>
-                  <h4 className="font-display text-lg text-stone-900 mt-1 line-clamp-2">{c.title}</h4>
-                  <div className="flex items-center justify-between mt-2 text-sm">
-                    <span className="text-stone-500 flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {c.location}</span>
-                    {c.price && <span className="font-semibold text-[#E07A1F]">{c.price}</span>}
-                  </div>
+              <Link key={c.id} to={listingPath(c)} className="flex gap-4 p-4 bg-white rounded-xl border border-stone-200 card-hover">
+                {c.thumb_url && <ListingPhoto c={c} className="w-28 aspect-[4/3] rounded-lg shrink-0" />}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2"><CategoryPill c={c} /><span className="text-xs text-stone-500">{ago(c.created_at)}</span></div>
+                  <h4 className="font-semibold text-stone-900 mt-2 leading-snug line-clamp-2">{c.title}</h4>
+                  <p className="text-sm text-stone-600 mt-1">{meta([c.location, c.price])}</p>
                 </div>
-              </div>
+              </Link>
             ))}
             {classifieds.length === 0 && (
-              <div className="col-span-full text-center text-stone-500 py-6 border border-dashed border-stone-300 rounded-xl" data-testid="home-classifieds-empty">
-                No classifieds yet. Members can post ads once approved by admin.
+              <div className="col-span-full text-center text-stone-600 py-8 border border-dashed border-stone-300 rounded-xl" data-testid="home-classifieds-empty">
+                No listings yet. <Link to="/classified/post-ad" className="font-semibold text-[#8B1A1A] underline underline-offset-2">Post the first one</Link>
               </div>
             )}
           </div>

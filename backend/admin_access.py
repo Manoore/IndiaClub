@@ -19,6 +19,7 @@ BUILTIN_DEFAULTS = {
     "event_coordinator": {"label": "Event Coordinator", "areas": ["dashboard", "events", "tickets", "checkin", "reports"]},
     "sponsorship_coordinator": {"label": "Sponsorship Coordinator", "areas": ["dashboard", "sponsors", "reports"]},
     "communications_lead": {"label": "Communications Lead", "areas": ["dashboard", "content"]},
+    "classifieds_reviewer": {"label": "Classifieds Reviewer", "areas": ["classifieds"]},
     "volunteer": {"label": "Volunteer (check-in only)", "areas": ["checkin"]},
 }
 ROLES = {k: {**v, "event_categories": [], "hidden": False, "edited": False} for k, v in BUILTIN_DEFAULTS.items()}
@@ -63,7 +64,9 @@ AREA_PREFIXES = [
     ("/past-presidents", ["content"]),
     ("/awardees", ["content"]),
     ("/tax-returns", ["content"]),
-    ("/classifieds", ["content"]),
+    ("/classifieds/categories", ["content"]),
+    ("/classifieds/allowances", ["content"]),
+    ("/classifieds", ["classifieds", "content"]),
     ("/businesses", ["content"]),
     ("/magazine-issues", ["content"]),
     ("/magazine-articles", ["content"]),
@@ -79,6 +82,9 @@ def areas_for_path(path: str, method: str) -> list:
     # Check-in volunteers need the event picker and live attendance counter
     if method == "GET" and (rel == "/events" or (rel.startswith("/events/") and rel.endswith(("/attendance", "/attendees")))):
         return ["events", "checkin"]
+    # Reviewers approve, reject, edit, feature and take down listings; posting for the club and deleting stay with editors
+    if (method == "DELETE" and rel.startswith("/classifieds/")) or (method == "POST" and rel == "/classifieds"):
+        return ["content"]
     for prefix, areas in AREA_PREFIXES:
         if rel == prefix or rel.startswith(prefix + "/"):
             return areas
@@ -88,7 +94,7 @@ def areas_for_path(path: str, method: str) -> list:
 # Roles a Webmaster creates (Admin Users > Roles), e.g. "Golden Jewels Lead": chosen sections, and
 # optionally only events in chosen categories. Kept in memory; reloaded at startup and after every change.
 CUSTOM_ROLES: dict = {}
-ASSIGNABLE_AREAS = ["dashboard", "members", "events", "tickets", "checkin", "sponsors", "finance", "reports", "content"]
+ASSIGNABLE_AREAS = ["dashboard", "members", "events", "tickets", "checkin", "sponsors", "finance", "reports", "content", "classifieds"]
 
 
 async def load_custom_roles():

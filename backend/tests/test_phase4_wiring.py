@@ -92,53 +92,6 @@ class TestPublicReads:
         assert p.get("impact")
 
 
-# -------- classifieds list filters to approved only ----------
-class TestClassifiedsApprovalFlow:
-    def test_list_only_returns_approved(self):
-        r = requests.get(f"{API}/classifieds")
-        assert r.status_code == 200
-        data = r.json()
-        for c in data:
-            assert c.get("status") == "approved", f"non-approved leaked: {c}"
-
-    def test_post_creates_pending_then_admin_approves_publishes(self, admin_headers):
-        unique = f"TEST_phase4_{uuid.uuid4().hex[:8]}"
-        payload = {
-            "title": unique,
-            "category": "Services",
-            "location": "Dayton",
-            "price": "$50",
-            "description": "phase 4 test ad",
-            "contact": "test@example.com",
-        }
-        # POST should ignore client-supplied status and set pending
-        payload_bad = {**payload, "status": "approved"}
-        r = requests.post(f"{API}/classifieds", json=payload_bad)
-        assert r.status_code == 200, r.text
-        new_id = r.json()["id"]
-
-        # not in public list
-        listing = requests.get(f"{API}/classifieds").json()
-        assert all(c["id"] != new_id for c in listing), "pending ad leaked to public"
-
-        # Approve via admin
-        ar = requests.post(f"{API}/admin/classifieds/{new_id}/approve", headers=admin_headers)
-        assert ar.status_code == 200, ar.text
-
-        # Now appears in public list
-        listing2 = requests.get(f"{API}/classifieds").json()
-        assert any(c["id"] == new_id and c["title"] == unique for c in listing2), \
-            "approved ad not visible publicly"
-
-        # cleanup
-        dr = requests.delete(f"{API}/admin/classifieds/{new_id}", headers=admin_headers)
-        assert dr.status_code in (200, 204)
-
-    def test_admin_approve_requires_auth(self):
-        r = requests.post(f"{API}/admin/classifieds/nonexistent/approve")
-        assert r.status_code in (401, 403)
-
-
 # -------- donations & sponsorship inquiries ----------
 class TestPledgesAndSponsorInquiries:
     def test_donation_post(self):

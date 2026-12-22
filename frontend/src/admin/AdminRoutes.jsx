@@ -13,12 +13,13 @@ import FamilyApprovalsAdmin from "./FamilyApprovalsAdmin";
 import CheckInAdmin from "./CheckInAdmin";
 import SponsorshipsAdmin from "./SponsorshipsAdmin";
 import ReportsAdmin from "./ReportsAdmin";
+import ClassifiedsAdmin from "./ClassifiedsAdmin";
 import AuditLogAdmin from "./AuditLogAdmin";
 import AdminUsersAdmin from "./AdminUsersAdmin";
 import MembershipPromotionsAdmin from "./MembershipPromotionsAdmin";
 import {
   EventsAdmin, NewsAdmin, ExecTeamAdmin, GalleryAdmin, SponsorsAdmin, DonorsAdmin,
-  ClassifiedsAdmin, PastPresidentsAdmin, AwardeesAdmin, TaxReturnsAdmin, ProgramsAdmin,
+  PastPresidentsAdmin, AwardeesAdmin, TaxReturnsAdmin, ProgramsAdmin,
   MembershipPlansAdmin, MembershipAppsAdmin, SubscribersAdmin, ContactInboxAdmin,
   DonationsAdmin, SponsorInquiriesAdmin, EventRegistrationsAdmin, PerksAdmin,
   HeroSlidesAdmin, FeatureHighlightsAdmin, TestimonialsAdmin, SiteStatsAdmin,
@@ -36,6 +37,7 @@ const Home = () => {
   const { profile, can } = useAdminAuth();
   if (!profile) return null; // wait for the role before loading dashboard data
   if (!can("dashboard") && can("checkin")) return <Navigate to="/admin/check-in" replace />;
+  if (!can("dashboard") && can("classifieds", "content")) return <Navigate to="/admin/classifieds" replace />;
   return <Dashboard />;
 };
 

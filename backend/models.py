@@ -126,20 +126,6 @@ class Donor(BaseModel):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
-class Classified(BaseModel):
-    id: str = Field(default_factory=gen_id)
-    title: str
-    category: str
-    location: str
-    price: Optional[str] = None
-    description: str
-    image_url: Optional[str] = None
-    contact: str
-    status: str = "pending"  # pending | approved | rejected
-    member_id: Optional[str] = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-
-
 class Subscriber(BaseModel):
     id: str = Field(default_factory=gen_id)
     email: EmailStr
@@ -263,6 +249,7 @@ class MembershipTier(BaseModel):
     term_years: Optional[int] = None  # years covered per purchase
     family_size: Optional[int] = None  # people covered, member included (My Family holds one fewer)
     member_tickets: Optional[int] = None  # member-priced tickets per event
+    member_guests: Optional[int] = None  # named guests at the member price, per event
 
 
 class MembershipPlan(BaseModel):
@@ -282,6 +269,7 @@ class MembershipPlan(BaseModel):
     term_years: Optional[int] = None
     family_size: Optional[int] = None
     member_tickets: Optional[int] = None
+    member_guests: Optional[int] = None
 
 
 class MemberPerk(BaseModel):

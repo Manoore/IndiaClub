@@ -398,6 +398,9 @@ function PlanTiersEditor({ value, onChange }) {
             <label className="text-xs text-stone-500">Member-price tickets per event
               <input type="number" min="0" max="20" value={t.member_tickets ?? 1} onChange={(e) => update(i, "member_tickets", Math.max(0, Number(e.target.value) || 0))} className={inp} data-testid={`tier-${i}-member_tickets`} />
             </label>
+            <label className="text-xs text-stone-500">Guests at member price per event
+              <input type="number" min="0" max="20" value={t.member_guests ?? 0} onChange={(e) => update(i, "member_guests", Math.max(0, Number(e.target.value) || 0))} className={inp} data-testid={`tier-${i}-member_guests`} />
+            </label>
           </div>
           <input placeholder="Tagline (optional, e.g. Buy 4 years, get the 5th free)" value={t.tagline || ""} onChange={(e) => update(i, "tagline", e.target.value)} className={inp} />
           <textarea rows={3} placeholder="Benefits, one per line" value={(t.benefits || []).join("\n")} onChange={(e) => update(i, "benefits", e.target.value.split("\n").filter(Boolean))} className={inp} />

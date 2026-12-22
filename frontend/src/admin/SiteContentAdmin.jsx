@@ -59,7 +59,6 @@ const FIELDS = {
     { k: "footer_copyright", label: "Copyright Notice" },
   ],
   community: [
-    { k: "classifieds_members_only", label: "Classifieds are members-only", type: "checkbox", hint: "Members must sign in to post a classified or see seller contact details." },
     { k: "google_analytics_id", label: "Google Analytics measurement ID", placeholder: "G-XXXXXXXXXX", hint: "Leave empty to turn analytics off." },
   ],
   donations: [

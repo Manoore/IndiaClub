@@ -7,6 +7,7 @@ import { Loader2, Plus, Pencil, Trash2, X, ShieldCheck, KeyRound, Eye, EyeOff, R
 const AREA_LABELS = {
   "*": "Everything", dashboard: "Dashboard", members: "Members", events: "Events", tickets: "Ticket orders",
   checkin: "Check-in", sponsors: "Sponsors", finance: "Donations & revenue", reports: "Reports", content: "Website content",
+  classifieds: "Classifieds review",
 };
 const EMPTY = { username: "", name: "", role: "volunteer", password: "", disabled: false };
 const EMPTY_ROLE = { label: "", areas: ["dashboard", "events"], event_categories: [] };

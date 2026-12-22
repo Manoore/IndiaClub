@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
-import { Check, Sparkles, X, Loader2 } from "lucide-react";
+import { Check, X, Loader2 } from "lucide-react";
 import { GoogleLogin } from "@react-oauth/google";
 import { useToast } from "../hooks/use-toast";
 import PaymentMethodPicker, { startCardPayment } from "../components/PaymentMethodPicker";
 import { useMemberAuth } from "../api/MemberAuthContext";
 import { apiClient } from "../api/client";
+import MembershipLanding from "./MembershipLanding";
 import MembershipTermNote, { fmtLongDate } from "../components/MembershipTermNote";
 
 const US_STATES = [
@@ -46,97 +47,6 @@ const getPlanCta = (plan, { isAuthed, member }) => {
   if (status === "expired") return { label: "Renew Now", action: "join" };
   if (status === "rejected") return { label: "Re-apply", action: "join" };
   return { label: "Subscribe Now", action: "join" };
-};
-
-const PlanCard = ({ p, onJoin, authState, navigate }) => {
-  const cta = getPlanCta(p, authState);
-  const handleClick = () => {
-    if (cta.action === "dashboard") navigate("/member/dashboard");
-    else onJoin(p);
-  };
-  return (
-  <div
-    className={`relative p-8 rounded-2xl border ${
-      p.featured ? "bg-[#1a0e0a] text-amber-50 border-[#E07A1F]" : "bg-white border-amber-100"
-    } card-hover`}
-    data-testid={`plan-card-${p.slug}`}
-  >
-    {p.featured && (
-      <div className="absolute -top-3 left-8 px-3 py-1 bg-[#E07A1F] text-white text-xs font-cinzel tracking-wider rounded">
-        MOST POPULAR
-      </div>
-    )}
-    <div className="font-cinzel text-xs tracking-[0.22em] mb-2 opacity-70">MEMBERSHIP</div>
-    <h3 className={`font-display text-3xl mb-1 ${p.featured ? "text-amber-50" : "text-[#8B1A1A]"}`}>{p.name}</h3>
-    <p className={`text-sm mb-6 ${p.featured ? "text-amber-50/70" : "text-stone-600"}`}>{p.description}</p>
-    <div className="flex items-baseline gap-2 mb-6">
-      {p.price > 0 ? (
-        <>
-          <span className="font-display text-5xl">${p.price}</span>
-          <span className={`text-sm ${p.featured ? "text-amber-200" : "text-stone-500"}`}>{p.period}</span>
-        </>
-      ) : (
-        <span className={`font-display text-2xl ${p.featured ? "text-amber-200" : "text-stone-500"}`}>{p.period}</span>
-      )}
-    </div>
-    <ul className="space-y-3 mb-7">
-      {p.benefits.map((b) => (
-        <li key={b} className="flex items-start gap-2 text-sm">
-          <Check className={`w-4 h-4 mt-0.5 flex-shrink-0 ${p.featured ? "text-[#E07A1F]" : "text-[#8B1A1A]"}`} />
-          <span className={p.featured ? "text-amber-50/90" : "text-stone-700"}>{b}</span>
-        </li>
-      ))}
-    </ul>
-    <button
-      onClick={handleClick}
-      disabled={cta.disabled}
-      className={`w-full py-3 rounded-md font-medium transition ${
-        cta.disabled
-          ? "bg-stone-200 text-stone-500 cursor-not-allowed"
-          : p.featured
-          ? "bg-[#E07A1F] hover:bg-[#c66c1a] text-white"
-          : "bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50"
-      }`}
-      data-testid={`join-${p.slug}`}
-    >
-      {cta.label}
-    </button>
-  </div>
-  );
-};
-
-// Free tier: its own band above the paid plans
-const FreeMemberSection = ({ plan, onJoin, authState, navigate }) => {
-  const cta = getPlanCta(plan, authState);
-  return (
-    <section className="pt-16 bg-cream" data-testid="free-member-section">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="rounded-2xl border border-amber-200 bg-white p-6 md:p-8 flex flex-col lg:flex-row lg:items-center gap-6">
-          <div className="lg:w-64 flex-shrink-0">
-            <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F]">START HERE</div>
-            <h3 className="font-display text-3xl text-[#8B1A1A]">{plan.name}</h3>
-            <div className="font-display text-4xl text-stone-900 mt-1">Free <span className="text-sm font-sans text-stone-500">{plan.period}</span></div>
-          </div>
-          <ul className="flex-1 grid sm:grid-cols-3 gap-3">
-            {plan.benefits.map((b) => (
-              <li key={b} className="flex items-start gap-2 text-sm text-stone-700"><Check className="w-4 h-4 mt-0.5 text-[#8B1A1A] flex-shrink-0" />{b}</li>
-            ))}
-          </ul>
-          <div className="lg:w-56 flex-shrink-0">
-            <button
-              onClick={() => (cta.action === "dashboard" ? navigate("/member/dashboard") : onJoin(plan))}
-              disabled={cta.disabled}
-              className={`w-full py-3 rounded-md font-medium transition ${cta.disabled ? "bg-stone-200 text-stone-500 cursor-not-allowed" : "bg-[#E07A1F] hover:bg-[#c66c1a] text-white"}`}
-              data-testid="join-free"
-            >
-              {cta.label}
-            </button>
-            <p className="text-xs text-stone-500 mt-2 text-center">Want member pricing on events? Choose a paid plan below.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
 };
 
 const FreeJoinForm = ({ plan, onSuccess, guest, ensureAccount, accountFields }) => {
@@ -276,6 +186,11 @@ const SubscribeForm = ({ plan, onSuccess, onClose, member: memberProp, guest, en
         return;
       }
       const end = r.data?.membership?.end_date;
+      if (r.data?.membership?.status === "pending") {
+        toast({ title: "Thank you for joining!", description: "Your Business membership starts once your check arrives. Your dashboard has the mailing details." });
+        onSuccess();
+        return;
+      }
       toast({
         title: "Welcome to India Club! 🎉",
         description: `Your membership is active${end ? ` through ${fmtLongDate(end)}` : ""}. Check your dashboard for payment instructions.`,
@@ -394,7 +309,7 @@ const SubscribeForm = ({ plan, onSuccess, onClose, member: memberProp, guest, en
 
       {isStudent && (
         <div className="space-y-3 bg-amber-50/60 border border-amber-200 rounded-lg p-3">
-          <div className="text-xs font-cinzel tracking-wider text-[#E07A1F]">YOUTH DETAILS</div>
+          <div className="text-xs font-cinzel tracking-wider text-[#E07A1F]">STUDENT DETAILS</div>
           <input
             required
             placeholder="School / College name *"
@@ -446,7 +361,7 @@ const SubscribeForm = ({ plan, onSuccess, onClose, member: memberProp, guest, en
 
       <div>
         <label className="text-xs text-stone-500 block mb-1">Payment method</label>
-        <PaymentMethodPicker value={f.payment_method} onChange={(v) => setF({ ...f, payment_method: v })} options={["stripe", "check"]} testidPrefix="sub-pay" />
+        <PaymentMethodPicker value={f.payment_method} onChange={(v) => setF({ ...f, payment_method: v })} options={plan.slug === "regular" && tierSlug !== "business" ? ["stripe"] : ["stripe", "check"]} testidPrefix="sub-pay" />
         {f.payment_method !== "stripe" && <p className="text-xs text-stone-500 mt-1.5">You'll see payment instructions on your dashboard after submitting.</p>}
       </div>
 
@@ -659,22 +574,12 @@ export default function MembershipPage() {
   const focused = plans.find((p) => p.slug === sub);
   const regularTiers = (plans.find((p) => p.slug === "regular")?.tiers) || [];
   const extendedTiers = (plans.find((p) => p.slug === "extended")?.tiers) || [];
-  const header = focused
-    ? {
-        eyebrow: "MEMBERSHIP PLAN",
-        title: focused.name,
-        subtitle: focused.description,
-        image:
-          "https://images.unsplash.com/photo-1577083753695-e010191bacb5?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600",
-      }
-    : {
-        eyebrow: "JOIN US",
-        title: "Membership Plans",
-        subtitle:
-          "Choose the plan that suits your family. Every membership funds our community programs.",
-        image:
-          "https://images.unsplash.com/photo-1463592177119-bab2a00f3ccb?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600",
-      };
+  const header = focused && {
+    eyebrow: "MEMBERSHIP PLAN",
+    title: focused.name,
+    subtitle: focused.description,
+    image: "https://images.unsplash.com/photo-1577083753695-e010191bacb5?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600",
+  };
 
   // Show a loading state until membership plans arrive from the API so that
   // the sub-page renderers below can safely access `focused.benefits`, etc.
@@ -818,29 +723,8 @@ export default function MembershipPage() {
 
   return (
     <>
-      <PageHeader {...header} />
-      {memberBanner}
-      {plans.find((p) => p.slug === "free") && (
-        <FreeMemberSection plan={plans.find((p) => p.slug === "free")} onJoin={setActive} authState={authState} navigate={navigate} />
-      )}
-      <section className="py-20 bg-cream">
-        <div className="max-w-7xl mx-auto px-6 grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {plans.filter((p) => p.slug !== "free").map((p) => (
-            <PlanCard key={p.slug} p={p} onJoin={setActive} authState={authState} navigate={navigate} />
-          ))}
-        </div>
-      </section>
+      <MembershipLanding plans={plans} authState={authState} onJoin={setActive} banner={memberBanner} />
       {active && <JoinModal plan={active} onClose={() => setActive(null)} />}
-      <section className="py-16 bg-white">
-        <div className="max-w-4xl mx-auto px-6 text-center">
-          <Sparkles className="w-8 h-8 text-[#E07A1F] mx-auto mb-3" />
-          <h3 className="font-display text-3xl text-[#8B1A1A] mb-3">Why join India Club?</h3>
-          <p className="text-stone-600 leading-relaxed max-w-2xl mx-auto">
-            Members enjoy discounted tickets to all our cultural events, voting rights at the AGM, a quarterly
-            newsletter, and the unmatched joy of belonging to a 1000+ family Indian community in the heart of Ohio.
-          </p>
-        </div>
-      </section>
     </>
   );
 }

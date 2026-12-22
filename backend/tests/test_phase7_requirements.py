@@ -203,7 +203,7 @@ class TestMembershipApi:
     def test_youth_tier_name(self):
         plans = {p["slug"]: p for p in requests.get(f"{API}/membership-plans").json()}
         names = [t["name"] for t in plans["regular"]["tiers"]]
-        assert "Youth" in names
+        assert "Student" in names
 
 
 # ===================== Admin roles =====================
@@ -366,16 +366,6 @@ class TestCommunity:
         assert requests.post(f"{API}/admin/businesses/{bid}/approve", headers=admin_h).status_code == 200
         assert "P7 Grocers" in [b["name"] for b in requests.get(f"{API}/businesses").json()]
         requests.delete(f"{API}/admin/businesses/{bid}", headers=admin_h)
-
-    def test_classifieds_members_only(self, admin_h):
-        ad = {"title": "P7 ad", "category": "For Sale", "location": "Dayton", "description": "desc", "contact": "x@example.com"}
-        _settings(admin_h, classifieds_members_only=True)
-        try:
-            assert requests.post(f"{API}/classifieds", json=ad).status_code == 401
-            h, m = _new_member()
-            assert requests.post(f"{API}/classifieds", headers=h, json=ad).status_code == 200
-        finally:
-            _settings(admin_h, classifieds_members_only=False)
 
     def test_honeypot_rejects_bots(self):
         r = requests.post(f"{API}/contact", json={"name": "Bot", "email": "bot@example.com", "subject": "hi",

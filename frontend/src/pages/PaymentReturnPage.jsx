@@ -8,7 +8,7 @@ import { DownloadTicketsButton } from "../components/MyTicketsSection";
 
 const WHAT = {
   order: "event tickets", membership: "membership", upgrade: "membership upgrade",
-  sponsorship: "sponsorship", donation: "donation",
+  sponsorship: "sponsorship", donation: "donation", classified: "classified listing",
 };
 
 // Where Stripe sends buyers back: confirms the payment with the server and says what happens next
@@ -56,6 +56,7 @@ export default function PaymentReturnPage() {
 
   const nextLink = (k) => (k === "membership" || k === "upgrade" || (k === "order" && isAuthed)
     ? { to: "/member/dashboard", label: "Go to my dashboard" }
+    : k === "classified" ? { to: "/member/dashboard#listings", label: "Go to my listings" }
     : k === "sponsorship" ? { to: "/sponsorship/sponsor-directory", label: "See our sponsors" }
     : k === "donation" ? { to: "/sponsorship/donors-directory", label: "See our donors" }
     : { to: "/events/upcoming", label: "Back to events" });
@@ -116,7 +117,8 @@ export default function PaymentReturnPage() {
         <p className="text-stone-500 text-sm mb-6">
           {result.kind === "order" ? "Your tickets are confirmed. Download your QR tickets below; bring them on your phone or printed." :
             result.kind === "membership" || result.kind === "upgrade" ? "Your membership is up to date." :
-              result.kind === "sponsorship" ? "Your sponsorship is active and your sponsor code is ready." : "Your donation is recorded."}
+              result.kind === "sponsorship" ? "Your sponsorship is active and your sponsor code is ready." :
+                result.kind === "classified" ? "New listings are reviewed within 48–72 hours. Your dashboard shows when yours is live." : "Your donation is recorded."}
           {" "}Stripe emails you a receipt.
         </p>
         <div className="flex flex-wrap justify-center gap-3">

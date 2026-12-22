@@ -25,7 +25,7 @@ from auth import verify_password, hash_password, is_legacy_hash, create_token, r
 from models import (
     MagazineIssue, MagazineArticle,
     LoginRequest, ChangePasswordRequest, Event, News, ExecMember, GalleryImage, Sponsor, Donor,
-    Classified, Subscriber, ContactMessage, Donation, MembershipApplication, SponsorshipInquiry,
+    Subscriber, ContactMessage, Donation, MembershipApplication, SponsorshipInquiry,
     EventRegistration, PastPresident, Awardee, TaxReturn, Program, MembershipPlan, gen_id,
     Member, MemberRegisterRequest, MemberLoginRequest, MemberProfileUpdate,
     MemberSubscribeRequest, MemberPasswordChange, MemberRejectRequest, MemberPerk,
@@ -43,7 +43,7 @@ from admin_access import (admin_guard, current_admin, ROLES, role_areas, role_la
                           allowed_event_ids, load_custom_roles, router as admin_users_router)
 from admin_security import router as admin_security_router, two_factor_required, status_for, _challenge
 from membership_rules import (LIFETIME_PLAN, FREE_PLAN, add_months, compute_term, family_enabled, paid_member,
-                              default_settings, load_plan_rules, family_size, member_ticket_limit)
+                              default_settings, load_plan_rules, card_only, CARD_ONLY_MESSAGE, family_size, member_ticket_limit)
 from membership_service import (
     public_router as membership_public_router, admin_router as membership_admin_router,
     plan_purchase, record_promotion_use, apply_payment_status, log_history, migrate_settings_promotion,
@@ -57,12 +57,13 @@ from sponsorships import (
 from reports import router as reports_router
 from community import public_router as community_public_router, admin_router as community_admin_router, ensure_slugs
 from magazine import public_router as magazine_router, ensure_magazine_slugs
+from classifieds import public_router as classifieds_router, admin_router as classifieds_admin_router, ensure_classifieds
 from spam import spam_guard, check_login_allowed, record_login_failure, clear_login_failures
 from checkout import (public_router as checkout_public_router, admin_router as checkout_admin_router,
                       apply_order_payment, validate_event_pricing)
 from audit import audit
 from payments import (public_router as payments_public_router, admin_router as payments_admin_router,
-                      reconcile_loop)
+                      reconcile_loop, configured as card_payments_on)
 
 
 from pydantic import ValidationError
@@ -308,6 +309,8 @@ async def member_subscribe(body: MemberSubscribeRequest, member_id: str = Depend
         body.payment_method = "none"
     elif body.payment_method not in ("stripe", "paypal", "check", "other"):
         raise HTTPException(400, "Invalid payment method")
+    elif body.payment_method != "stripe" and card_only(body.plan, body.tier) and card_payments_on():
+        raise HTTPException(400, CARD_ONLY_MESSAGE)
 
     profile_update = {}
     for field in ("address", "address2", "city", "state", "zip", "country", "phone", "gender"):
@@ -319,10 +322,12 @@ async def member_subscribe(body: MemberSubscribeRequest, member_id: str = Depend
     prev_mem = m.get("membership") or {}
     purchase = await plan_purchase(prev_mem, body.plan, body.tier, now)
     term = purchase["term"]
+    # A Business membership paid by check starts when the check arrives (unless the member is already active)
+    waits_for_check = (body.payment_method == "check" and "business" in (body.plan, body.tier) and not paid_member(prev_mem))
     membership = {
         "plan": body.plan,
         "tier": body.tier,
-        "status": "active",  # auto-approved on subscription
+        "status": "pending" if waits_for_check else "active",  # otherwise auto-approved on subscription
         "school_name": body.school_name,
         "degree_program": body.degree_program,
         "donation_amount": body.donation_amount or 0,
@@ -374,9 +379,13 @@ async def member_renew(member_id: str = Depends(require_member)):
     now = datetime.utcnow()
     # A downgrade the member scheduled earlier takes effect at this renewal
     tier = mem.get("scheduled_tier") or mem.get("tier")
+    method = mem.get("payment_method")
+    if method != "stripe" and card_only(mem.get("plan"), tier) and card_payments_on():
+        method = "stripe"
     purchase = await plan_purchase(mem, mem.get("plan"), tier, now)
     term = purchase["term"]
     await db.members.update_one({"id": member_id}, {"$set": {
+        "membership.payment_method": method,
         "membership.status": "active",
         "membership.end_date": term["end_date"],
         "membership.term_kind": "renewal",
@@ -389,7 +398,7 @@ async def member_renew(member_id: str = Depends(require_member)):
         "membership.paid_at": None,
         "membership.renewed_at": now,
         "membership.payment_received": False,  # admin marks True once payment received
-        "membership.payment_status": "awaiting_check" if mem.get("payment_method") == "check" else "pending",
+        "membership.payment_status": "awaiting_check" if method == "check" else "pending",
         "updated_at": now,
         **({} if m.get("joined_at") else {"joined_at": parse_dt(mem.get("start_date")) or m.get("created_at") or now}),
     }})
@@ -548,39 +557,6 @@ async def list_donors():
     return _strip(await db.donors.find().sort("year", -1).to_list(200))
 
 
-@api.get("/classifieds")
-async def list_classifieds(category: Optional[str] = None, location: Optional[str] = None,
-                           authorization: Optional[str] = Header(None)):
-    f = {"status": "approved"}
-    if category and category != "All":
-        f["category"] = category
-    if location and location != "All":
-        f["location"] = location
-    items = _strip(await db.classifieds.find(f).sort("created_at", -1).to_list(500))
-    if (await _settings()).get("classifieds_members_only"):
-        from auth import decode_token
-        token = authorization.split(" ", 1)[1].strip() if authorization and authorization.startswith("Bearer ") else ""
-        if not (token and decode_token(token, expected_typ="member")):
-            for c in items:
-                c["contact"] = None
-                c["contact_hidden"] = True
-    return items
-
-
-@api.post("/classifieds", dependencies=[Depends(spam_guard)])
-async def submit_classified(body: Classified, authorization: Optional[str] = Header(None)):
-    from auth import decode_token
-    mid = None
-    if authorization and authorization.startswith("Bearer "):
-        mid = decode_token(authorization.split(" ", 1)[1].strip(), expected_typ="member")
-    if (await _settings()).get("classifieds_members_only") and not mid:
-        raise HTTPException(401, "Please sign in as a member to post a classified")
-    body.member_id = mid
-    body.status = "pending"
-    await db.classifieds.insert_one(body.model_dump())
-    return {"ok": True, "id": body.id}
-
-
 @api.post("/subscribers", dependencies=[Depends(spam_guard)])
 async def subscribe(body: Subscriber):
     existing = await db.subscribers.find_one({"email": body.email})
@@ -733,7 +709,6 @@ COLLECTIONS = {
     "gallery": GalleryImage,
     "sponsors": Sponsor,
     "donors": Donor,
-    "classifieds": Classified,
     "past-presidents": PastPresident,
     "awardees": Awardee,
     "tax-returns": TaxReturn,
@@ -754,7 +729,7 @@ COLLECTIONS = {
 }
 COLL_NAMES = {
     "events": "events", "news": "news", "exec-team": "exec_team", "gallery": "gallery",
-    "sponsors": "sponsors", "donors": "donors", "classifieds": "classifieds",
+    "sponsors": "sponsors", "donors": "donors",
     "past-presidents": "past_presidents", "awardees": "awardees", "tax-returns": "tax_returns",
     "programs": "programs", "membership-plans": "membership_plans", "perks": "perks",
     "hero-slides": "hero_slides", "feature-highlights": "feature_highlights",
@@ -923,19 +898,6 @@ def register_inbox(name: str, coll: str):
 
 for name, coll in INBOX_COLLECTIONS.items():
     register_inbox(name, coll)
-
-
-# Classifieds approval
-@admin.post("/classifieds/{id}/approve")
-async def approve_classified(id: str):
-    await db.classifieds.update_one({"id": id}, {"$set": {"status": "approved"}})
-    return {"ok": True}
-
-
-@admin.post("/classifieds/{id}/reject")
-async def reject_classified(id: str):
-    await db.classifieds.update_one({"id": id}, {"$set": {"status": "rejected"}})
-    return {"ok": True}
 
 
 # ===================== Admin Members =====================
@@ -1146,6 +1108,8 @@ app.include_router(sponsorships_public_router)
 app.include_router(sponsorships_admin_router)
 app.include_router(reports_router)
 app.include_router(community_public_router)
+app.include_router(classifieds_router)
+app.include_router(classifieds_admin_router)
 app.include_router(magazine_router)
 app.include_router(community_admin_router)
 app.include_router(membership_public_router)
@@ -1216,7 +1180,7 @@ async def _expiry_loop():
 async def run_migrations():
     """Idempotent data updates for requirement changes."""
     for p in await db.membership_plans.find({"tiers.slug": "student"}).to_list(50):
-        tiers = [dict(t, name="Youth") if t.get("slug") == "student" and t.get("name") == "Student" else t
+        tiers = [dict(t, name="Student") if t.get("slug") == "student" and t.get("name") == "Youth" else t
                  for t in p["tiers"]]
         await db.membership_plans.update_one({"id": p["id"]}, {"$set": {"tiers": tiers}})
     if not await db.membership_plans.find_one({"slug": LIFETIME_PLAN}):
@@ -1232,7 +1196,7 @@ async def run_migrations():
             slug=FREE_PLAN, name="Free Membership", price=0, period="always free",
             description="Stay connected with the India Club community at no cost.",
             benefits=["Participation in select India Club Events", "Free India Club Vibrant Dayton eNewsletter",
-                      "Free Online Classified Entry (discounted)"],
+                      "Browse classifieds and contact sellers"],
             order=0,
         ).model_dump())
 
@@ -1259,6 +1223,7 @@ async def run_migrations():
     await seed_legacy_samples()
     await ensure_slugs()
     await ensure_magazine_slugs()
+    await ensure_classifieds()
     await load_custom_roles()
 
 

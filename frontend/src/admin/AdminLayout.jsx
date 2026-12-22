@@ -64,7 +64,7 @@ const NAV_GROUPS = [
   {
     label: "Submissions",
     items: [
-      { to: "/admin/classifieds", area: "content", label: "Classifieds", icon: Tag },
+      { to: "/admin/classifieds", area: ["content", "classifieds"], label: "Classifieds", icon: Tag },
       { to: "/admin/businesses", area: "content", label: "Business Directory", icon: Store },
       { to: "/admin/membership-applications", area: "members", label: "Applications", icon: ClipboardList },
       { to: "/admin/sponsorship-inquiries", area: "sponsors", label: "Sponsor Inquiries", icon: Building2 },
@@ -95,7 +95,7 @@ export default function AdminLayout({ children }) {
   const nav = useNavigate();
   const { username, profile, can, logout } = useAdminAuth();
   const groups = NAV_GROUPS
-    .map((g) => ({ ...g, items: g.items.filter((it) => (!it.area || can(it.area))
+    .map((g) => ({ ...g, items: g.items.filter((it) => (!it.area || can(...[].concat(it.area)))
       // Roles limited to some event categories don't manage the club-wide category pages
       && !(profile?.event_categories?.length && it.to === "/admin/event-categories")) }))
     .filter((g) => g.items.length);

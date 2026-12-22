@@ -189,7 +189,7 @@ class TestMembershipAndDonations:
 
     def test_upgrade_card_payment(self, admin_h):
         h, mid = _member(admin_h)
-        requests.post(f"{API}/members/me/subscribe", headers=h, json={"plan": "regular", "tier": "individual", "payment_method": "check",
+        requests.post(f"{API}/members/me/subscribe", headers=h, json={"plan": "regular", "tier": "individual", "payment_method": "stripe",
                                                                        "address": "1 Main", "city": "Dayton", "state": "OH", "zip": "45402", "phone": "9375550100"})
         requests.post(f"{API}/admin/members/{mid}/mark-paid", headers=admin_h, params={"status": "paid"})
         m = requests.post(f"{API}/members/me/change-tier", headers=h, json={"tier": "family", "payment_method": "stripe"}).json()

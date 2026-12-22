@@ -158,47 +158,6 @@ export const DonorsAdmin = () => (
     ]} />
 );
 
-export const ClassifiedsAdmin = () => {
-  const { toast } = useToast();
-  const approve = async (row, reload) => {
-    await apiClient.post(`/admin/classifieds/${row.id}/approve`);
-    toast({ title: "Approved" });
-    reload();
-  };
-  const reject = async (row, reload) => {
-    await apiClient.post(`/admin/classifieds/${row.id}/reject`);
-    toast({ title: "Rejected" });
-    reload();
-  };
-  return (
-    <CrudPage title="Classifieds" endpoint="classifieds"
-      columns={[
-        { key: "title", label: "Title" },
-        { key: "category", label: "Category" },
-        { key: "location", label: "Location" },
-        { key: "status", label: "Status", render: (r) => (
-          <span className={`text-xs font-cinzel tracking-wider ${r.status === 'approved' ? 'text-green-700' : r.status === 'rejected' ? 'text-red-600' : 'text-amber-700'}`}>{(r.status || '').toUpperCase()}</span>
-        )},
-      ]}
-      extraActions={(row, reload) => row.status !== 'approved' ? (
-        <>
-          <button onClick={() => approve(row, reload)} className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs font-medium mr-1 hover:bg-green-200">Approve</button>
-          <button onClick={() => reject(row, reload)} className="px-2 py-1 bg-red-100 text-red-700 rounded text-xs font-medium mr-1 hover:bg-red-200">Reject</button>
-        </>
-      ) : null}
-      fields={[
-        { key: "title", label: "Title", type: "text", required: true },
-        { key: "category", label: "Category", type: "select", options: ["Education", "Housing", "Vehicles", "Services", "For Sale", "Jobs"] },
-        { key: "location", label: "Location", type: "select", options: ["Dayton", "Centerville", "Beavercreek", "Kettering", "Springboro", "Oakwood"] },
-        { key: "price", label: "Price", type: "text" },
-        { key: "description", label: "Description", type: "textarea", required: true },
-        { key: "image_url", label: "Image", type: "image" },
-        { key: "contact", label: "Contact", type: "text", required: true },
-        { key: "status", label: "Status", type: "select", options: ["pending", "approved", "rejected"], default: "approved" },
-      ]} />
-  );
-};
-
 export const PastPresidentsAdmin = () => (
   <CrudPage title="Past Presidents" endpoint="past-presidents"
     columns={[
@@ -310,6 +269,7 @@ export const MembershipPlansAdmin = () => (
       { key: "term_years", label: "Years per purchase", type: "number", default: 1, hint: "Plan default; tiers can override. Lifetime and Free never expire." },
       { key: "family_size", label: "People covered (incl. member)", type: "number", default: 1, hint: "Plan default; tiers can override. My Family holds this many minus one." },
       { key: "member_tickets", label: "Member-price tickets per event", type: "number", default: 1, hint: "Plan default; tiers can override. Extra tickets are sold at the non-member price." },
+      { key: "member_guests", label: "Guests at member price per event", type: "number", default: 0, hint: "Plan default; tiers can override. Business members name 4." },
       { key: "featured", label: "Featured", type: "checkbox" },
       { key: "hidden", label: "Hide from the Membership page", type: "checkbox", hint: "Hidden (can't be bought online)" },
       { key: "order", label: "Order", type: "number", default: 100 },

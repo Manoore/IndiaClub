@@ -20,7 +20,7 @@ const BAND_BADGE = {
 let keySeq = 0;
 const newKey = () => `a${++keySeq}`;
 
-export default function AttendeePicker({ types, family, attendees, setAttendees, priceFor, reasonFor, selfName, isAuthed, eventDate, sponsorPeople = [], sponsorLabel = "Sponsor", familyEnabled = false, onAddFamily }) {
+export default function AttendeePicker({ types, family, attendees, setAttendees, priceFor, reasonFor, selfName, guestHint = "non-member price", isAuthed, eventDate, sponsorPeople = [], sponsorLabel = "Sponsor", familyEnabled = false, onAddFamily }) {
   const listed = (family || []).filter((f) => f.status !== "rejected");
   const verified = listed.filter((f) => f.status === "approved");
   const [guest, setGuest] = useState("");
@@ -95,7 +95,7 @@ export default function AttendeePicker({ types, family, attendees, setAttendees,
       )}
 
       <div className="flex gap-2">
-        <input value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGuest(); } }} placeholder={isAuthed ? "Guest full name (non-member price)" : "Attendee full name"} className="flex-1 px-3 py-2 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] text-sm" data-testid="guest-name-input" />
+        <input value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGuest(); } }} placeholder={isAuthed ? `Guest full name (${guestHint})` : "Attendee full name"} className="flex-1 px-3 py-2 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A] text-sm" data-testid="guest-name-input" />
         <button type="button" onClick={addGuest} disabled={!guest.trim()} className="px-3 py-2 border border-[#8B1A1A] text-[#8B1A1A] hover:bg-[#8B1A1A] hover:text-amber-50 disabled:opacity-40 rounded-md text-sm flex items-center gap-1.5 transition-colors" data-testid="add-guest-btn">
           <UserPlus className="w-4 h-4" /> Add guest
         </button>
