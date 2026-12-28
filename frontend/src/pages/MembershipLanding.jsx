@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { fmtLongDate } from "../components/MembershipTermNote";
+import { isHidden } from "../components/PageGuard";
+import { useSiteSettings } from "../api/SiteSettingsContext";
 
 // The main Membership page: plans, comparison and common questions (team design, December 2026).
 // Prices come from Admin > Membership Plans; the wording below is the page's own.
@@ -16,11 +18,9 @@ const none = "—";
 const ROWS = [
   ["Member pricing on event tickets", "Non-member price", "You", "You", "Your family", "Family + 4 guests"],
   ["Tickets and QR codes saved in your account", yes, yes, yes, yes, yes],
-  ["Entry to all India Club events", yes, yes, yes, yes, yes],
   ["Vibrant Dayton magazine (quarterly, online and PDF)", yes, yes, yes, yes, <><Mark v={yes} /><br /><span className="text-[13px] font-semibold">+ free business feature every 2 years</span></>],
   ["Classified ads", "Browse and contact", "1 free entry", "1 free entry", "1 free entry", <b className="font-semibold">1 free multi-line entry with a photo</b>],
   ["Directory listing", none, "Member Directory", "Member Directory", "Member Directory", <b className="font-semibold">Business Directory</b>],
-  ["Spouse and children under 21 covered", none, none, none, yes, yes],
   ["Ads in Vibrant Dayton", none, "10% off", "10% off", "15% off", <b className="font-semibold">Free ½ page</b>],
   ["Table at events", none, "10% off", "10% off", "15% off", <b className="font-semibold">30% off</b>],
   ["How to pay", "Free", "Card online", "Card online", "Card online", "Card or check"],
@@ -50,6 +50,8 @@ export default function MembershipLanding({ plans, authState, onJoin, banner }) 
   const navigate = useNavigate();
   const { isAuthed, member } = authState;
   const [promo, setPromo] = useState(null);
+  const { hidden_pages: off } = useSiteSettings();
+  const questions = QUESTIONS.filter(([q]) => q !== "Honorary membership" || !isHidden("/membership/honorary", off));
   const mem = (isAuthed && member?.membership) || {};
   const paidActive = mem.status === "active" && mem.plan && mem.plan !== "free";
   const regular = plans.find((p) => p.slug === "regular");
@@ -186,7 +188,7 @@ export default function MembershipLanding({ plans, authState, onJoin, banner }) 
         <div className={wrap}>
           <h2 className={`${h2} text-[32px] leading-tight`}>Good to know</h2>
           <div className="mt-7 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-7">
-            {QUESTIONS.map(([q, a]) => <div key={q} className="min-w-0"><h3 className="text-[17px] font-semibold">{q}</h3><p className="mt-2 text-[15px] leading-[1.6] text-[#5C5048]">{a}</p></div>)}
+            {questions.map(([q, a]) => <div key={q} className="min-w-0"><h3 className="text-[17px] font-semibold">{q}</h3><p className="mt-2 text-[15px] leading-[1.6] text-[#5C5048]">{a}</p></div>)}
           </div>
         </div>
       </section>

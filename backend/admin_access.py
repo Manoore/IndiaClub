@@ -66,6 +66,7 @@ AREA_PREFIXES = [
     ("/tax-returns", ["content"]),
     ("/classifieds/categories", ["content"]),
     ("/classifieds/allowances", ["content"]),
+    ("/classifieds/pricing", ["content"]),
     ("/classifieds", ["classifieds", "content"]),
     ("/businesses", ["content"]),
     ("/magazine-issues", ["content"]),

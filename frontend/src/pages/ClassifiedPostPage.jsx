@@ -10,7 +10,6 @@ import {
 } from "../components/ClassifiedParts";
 
 const EMPTY = { format: "single", title: "", category: "", location: "", price: "", contact: "", description: "", image_url: "", website: "", member_offer: "" };
-const TIERS = { student: "Student", individual: "Individual", family: "Family", business: "Business", silver: "Silver", gold: "Gold", honorary: "Honorary" };
 const input = "w-full h-12 rounded-lg border border-[#DDD2C3] bg-white px-[15px] text-[15px] text-[#2A221D] placeholder:text-[#7D7168] focus:border-[#7A1C1C] focus:outline-none focus:ring-2 focus:ring-[#7A1C1C]/15 disabled:cursor-not-allowed";
 const section = "rounded-xl border border-[#E8DFD3] p-5 sm:p-6";
 
@@ -82,21 +81,21 @@ export default function ClassifiedPostPage() {
       setMe(r.data);
       const own = id && r.data.listings.find((x) => x.id === id);
       if (own) setF(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, own[k] || EMPTY[k]])));
-      else if (r.data.business) setF((x) => ({ ...x, format: "rich" }));
+      else if (r.data.free_left.rich > 0) setF((x) => ({ ...x, format: "rich" }));
     }).catch(() => setFailed(true));
   }, [isAuthed, id]);
 
   const here = id ? `/classified/edit/${id}` : "/classified/post-ad";
   if (!isAuthed) {
-    return <Gate title="Sign in to post a listing" text="Members get one free listing for their whole membership. Free accounts can browse and contact sellers.">
+    return <Gate title="Sign in to post a listing" text="A free account can post a paid ad. Paid members get a free ad with their membership.">
       <Link to={`/login?next=${encodeURIComponent(here)}`} className={btn.solid} data-testid="post-signin">Sign in</Link>
-      <Link to="/membership" className={btn.outline}>See membership plans</Link>
+      <Link to={`/login?next=${encodeURIComponent(here)}&mode=signup`} className={btn.outline}>Create a free account</Link>
     </Gate>;
   }
   if (failed) return <Gate title="We couldn't load this page" text="Please refresh it in a moment."><Link to="/classified" className={btn.outline}>Back to classifieds</Link></Gate>;
   if (!me || !options) return <div className="bg-[#FBF7F1] min-h-[55vh] flex items-center justify-center"><Loader2 className="w-7 h-7 animate-spin text-[#7A1C1C]" aria-label="Loading" /></div>;
   if (!me.can_post) {
-    return <Gate title="Posting is for members" text="Free accounts can browse and contact sellers but can't post. Join or renew from $20 a year and your first listing is free for your whole membership.">
+    return <Gate title="Posting isn't available for your account" text="You can browse and contact sellers. Paid members can post ads.">
       <Link to="/membership" className={btn.solid} data-testid="post-join">Become a member</Link>
       <Link to="/classified" className={btn.outline}>Back to classifieds</Link>
     </Gate>;
@@ -106,24 +105,27 @@ export default function ClassifiedPostPage() {
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const rich = f.format === "rich";
-  const p = options.prices || { single_month: 10, rich_month: 25, feature: 50, feature_days: 30 };
-  const rate = rich ? p.rich_month : p.single_month;
+  const p = options.prices || { feature: 50, feature_days: 30 };
+  const renewing = !!(own?.extra && own.paid_until);
+  const priceOf = (kind) => me.prices[renewing ? `${kind}_renewal` : kind];
+  const rate = priceOf(rich ? "rich" : "single"); // per period; null when this ad isn't sold to this account
+  const cost = (m) => Math.round((rate || 0) * m / me.period_months * 100) / 100;
+  const per = me.period_months === 1 ? "month" : `${me.period_months} months`;
   // A listing being edited doesn't compete with itself, and months already paid keep covering it
-  const usedByOthers = me.allowance.used - (own && !own.extra && ["pending", "live"].includes(own.status) ? 1 : 0);
+  const ownPlace = !!(own && !own.extra && ["pending", "live"].includes(own.status) && own.format === f.format);
   const covered = !!(own?.extra && (own.months_credit > 0 || (own.paid_until && utc(own.paid_until) > new Date())));
-  const freeLeft = usedByOthers < me.allowance.total;
+  const freeLeft = ownPlace || me.free_left[f.format] > 0;
   const canFeature = !(own?.feature_credit > 0 || (own?.featured_until && utc(own.featured_until) > new Date()));
   const needsExtra = !covered && !freeLeft;
-  const total = (feature && canFeature ? p.feature : 0) + (needsExtra && extra ? rate * months : 0);
+  const total = (feature && canFeature ? p.feature : 0) + (needsExtra && extra ? cost(months) : 0);
   const canDraft = !own || ["draft", "rejected", "closed"].includes(own.status);
   const cat = options.categories.find((c) => c.key === f.category);
-  const kindText = me.business ? "listing with a photo" : "single-line listing";
   const n = me.allowance.total;
 
   const save = async (action) => {
     setError("");
     if (action === "submit" && needsExtra && !extra) {
-      setError("Your free listing is already in use. Tick \"This is an extra listing\", or mark your other listing as sold first.");
+      setError(rate == null ? "You've used your free ads, and this kind isn't sold to your account type." : n ? "Your free ad is already used. Tick \"Pay for this ad\", or mark your other ad as sold first." : "Tick \"Pay for this ad\" and choose how long it should run.");
       return;
     }
     setBusy(action);
@@ -163,8 +165,8 @@ export default function ClassifiedPostPage() {
         <Link to="/classified" className="text-sm font-semibold text-[#7A1C1C] underline underline-offset-2">← Back to classifieds</Link>
         <h1 className="font-display font-semibold text-[34px] sm:text-[42px] leading-tight text-[#7A1C1C] mt-2">{own ? "Edit listing" : "Post a listing"}</h1>
         <div className="mt-5 rounded-xl bg-[#F3EBDF] px-5 py-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-[15px]" data-testid="post-plan">
-          <p><strong className="font-semibold">Your plan: {me.plan === "lifetime" ? "Lifetime" : TIERS[me.tier] || TIERS[me.plan] || "Member"} membership</strong> · {n} free {kindText}{n > 1 ? "s" : ""} · <strong className="font-semibold">{Math.min(me.allowance.used, n)} of {n} used</strong>{me.valid_through && !me.lifetime ? ` · valid through ${longDate(`${me.valid_through.slice(0, 10)}T12:00:00`)}` : ""}</p>
-          <p className="text-[13px] text-[#6F6259]">Free accounts can browse and contact sellers but can't post.</p>
+          <p><strong className="font-semibold">{me.paid_member ? `Your plan: ${me.account_name} membership` : "Free account"}</strong>{n > 0 ? <> · {n} free ad{n > 1 ? "s" : ""}{me.allowance_period === "year" ? " per 12 months" : ""} · <strong className="font-semibold">{Math.min(me.allowance.used, n)} of {n} used</strong></> : me.prices.single != null && ` · regular ad $${me.prices.single} per ${per}`}{me.paid_member && me.valid_through && !me.lifetime ? ` · valid through ${longDate(`${me.valid_through.slice(0, 10)}T12:00:00`)}` : ""}</p>
+          {!me.paid_member && <p className="text-[13px]"><Link to="/membership" className="font-semibold text-[#7A1C1C] underline underline-offset-2">Paid members get a free ad</Link></p>}
         </div>
         {own?.state === "rejected" && (
           <div className="mt-4 rounded-xl border border-[#E9B8B0] bg-[#FDF1EF] px-5 py-3.5 text-[15px]" role="status"><strong className="font-semibold">Not approved: {own.reject_reason}.</strong> {own.reject_note} Make the change below and submit it again.</div>
@@ -176,8 +178,8 @@ export default function ClassifiedPostPage() {
             <section className={`${section} bg-white`}>
               <h2 className="text-[17px] font-semibold mb-4">1. Listing type</h2>
               <div className="grid sm:grid-cols-2 gap-3.5">
-                {typeCard("single", "Single line", "Title, price, area and contact. Included with every membership.")}
-                {typeCard("rich", "Business listing with photo", `Photo, longer description, website and member offer.${me.business ? "" : " Business members only."}`, !me.business)}
+                {typeCard("single", "Regular ad", "Title, price, area and contact.")}
+                {typeCard("rich", "Enhanced ad with photo", `Photo, longer description, website and member offer.${me.business ? "" : " Comes with a Business membership."}`, !me.business)}
               </div>
             </section>
 
@@ -204,8 +206,8 @@ export default function ClassifiedPostPage() {
 
             <section className={`${section} ${off ? "bg-[#F9F5EE] text-[#6F6259]" : "bg-white"}`} aria-disabled={off}>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-                <h2 className="text-[17px] font-semibold">Business listing details</h2>
-                {!me.business && <SoftPill>Business members only</SoftPill>}
+                <h2 className="text-[17px] font-semibold">Enhanced ad details</h2>
+                {!me.business && <SoftPill>Business membership</SoftPill>}
               </div>
               <Field label="Description" hint={f.description ? `${f.description.length} of 1,000 characters` : undefined}>
                 <textarea required={rich} disabled={off} maxLength={1000} rows={4} value={f.description} onChange={set("description")} placeholder="Up to 1,000 characters" className={`${input} !h-auto py-3 leading-relaxed`} data-testid="post-description" />
@@ -229,14 +231,14 @@ export default function ClassifiedPostPage() {
                 </label>
                 <div>
                   <label className={`flex gap-3.5 ${needsExtra ? "cursor-pointer" : ""}`}>
-                    <input type="checkbox" checked={needsExtra && extra} disabled={!needsExtra} onChange={(e) => setExtra(e.target.checked)} className="mt-1 w-[14px] h-[14px] shrink-0 accent-[#7A1C1C]" data-testid="post-extra" />
-                    <span className="text-[15px]"><strong className="font-semibold">This is an extra listing</strong> · ${rate} per month, paid upfront
-                      <span className="block text-[13px] text-[#6F6259]">{covered ? `Already paid for${own.paid_until ? ` through ${longDate(own.paid_until)}` : ""}.` : needsExtra ? "Your free listing is in use. Choose months: 1, 3, 6 or 12." : "Only needed once your free listing is in use. Choose months: 1, 3, 6 or 12."}</span></span>
+                    <input type="checkbox" checked={needsExtra && extra} disabled={!needsExtra || rate == null} onChange={(e) => { setExtra(e.target.checked); setMonths(options.months.includes(months) ? months : options.months[0]); }} className="mt-1 w-[14px] h-[14px] shrink-0 accent-[#7A1C1C]" data-testid="post-extra" />
+                    <span className="text-[15px]"><strong className="font-semibold">Pay for this ad</strong>{rate != null && ` · $${rate} per ${per}, paid upfront`}
+                      <span className="block text-[13px] text-[#6F6259]">{covered ? `Already paid for${own.paid_until ? ` through ${longDate(own.paid_until)}` : ""}.` : !needsExtra ? "Not needed: this one is free with your membership." : rate == null ? "This kind of ad isn't sold to your account type." : n ? "Your free ad is already used. Choose how long this one should run." : "Choose how long your ad should run."}</span></span>
                   </label>
                   {needsExtra && extra && (
                     <div className="mt-2.5 ml-7 flex flex-wrap gap-2" role="radiogroup" aria-label="Months">
                       {options.months.map((m) => (
-                        <button key={m} type="button" role="radio" aria-checked={months === m} onClick={() => setMonths(m)} className={`rounded-lg border px-4 min-h-[44px] text-sm font-medium ${months === m ? "bg-[#7A1C1C] border-[#7A1C1C] text-white" : "border-[#DDD2C3] bg-white hover:border-[#7A1C1C]"}`} data-testid={`post-months-${m}`}>{m} month{m > 1 ? "s" : ""} · ${m * rate}</button>
+                        <button key={m} type="button" role="radio" aria-checked={months === m} onClick={() => setMonths(m)} className={`rounded-lg border px-4 min-h-[44px] text-sm font-medium ${months === m ? "bg-[#7A1C1C] border-[#7A1C1C] text-white" : "border-[#DDD2C3] bg-white hover:border-[#7A1C1C]"}`} data-testid={`post-months-${m}`}>{m} month{m > 1 ? "s" : ""} · ${cost(m)}</button>
                       ))}
                     </div>
                   )}
@@ -250,7 +252,7 @@ export default function ClassifiedPostPage() {
               <ul className="mt-1 mb-3.5 list-disc pl-5 text-sm leading-relaxed text-[#5C5048]">{(options.not_allowed || []).map((x) => <li key={x}>{x}</li>)}</ul>
               <label className="flex gap-3.5 text-[15px] cursor-pointer"><input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} className="mt-1 w-[14px] h-[14px] shrink-0 accent-[#7A1C1C]" data-testid="post-rules" />My listing follows the classifieds rules</label>
               <div className="mt-4 pt-4 border-t border-[#E8DFD3] flex flex-wrap items-center justify-between gap-4">
-                <p className="text-[15px]" data-testid="post-total">Total today: <strong className="font-semibold">${total.toFixed(2)}</strong> <span className="text-[13px] text-[#6F6259]">· {total ? "paid by card on the next page" : covered ? "already paid" : needsExtra ? "extra listing not chosen yet" : "free listing"}</span></p>
+                <p className="text-[15px]" data-testid="post-total">Total today: <strong className="font-semibold">${total.toFixed(2)}</strong> <span className="text-[13px] text-[#6F6259]">· {total ? "paid by card on the next page" : covered ? "already paid" : needsExtra ? "choose how long to run your ad" : "free with your membership"}</span></p>
                 <div className="flex flex-wrap gap-2.5 w-full sm:w-auto">
                   {canDraft && <button type="button" onClick={() => save("draft")} disabled={!!busy || !f.title.trim()} className={`${btn.outline} !border-[#DDD2C3] min-h-[46px] px-5 flex-1 sm:flex-none`} data-testid="post-draft">{busy === "draft" && <Loader2 className="w-4 h-4 animate-spin" />}Save draft</button>}
                   <button type="submit" disabled={!!busy || !rules} className={`${btn.solid} flex-1 sm:flex-none whitespace-nowrap`} data-testid="post-submit">{busy === "submit" && <Loader2 className="w-4 h-4 animate-spin" />}{total ? `Pay $${total} and submit` : "Submit for review"}</button>

@@ -35,9 +35,9 @@ def email_status() -> dict:
             "missing": [n for n, ok in (("BREVO_API_KEY", p), ("EMAIL_FROM", os.environ.get("EMAIL_FROM"))) if not ok]}
 
 
-def _post(to: str, name: str, subject: str, html: str, text: str) -> None:
+def _post(to: str, name: str, subject: str, html: str, text: str, reply_to: Optional[str] = None) -> None:
     sender, sender_name = os.environ["EMAIL_FROM"].strip(), os.environ.get("EMAIL_FROM_NAME") or CLUB
-    reply = os.environ.get("EMAIL_REPLY_TO")
+    reply = reply_to or os.environ.get("EMAIL_REPLY_TO")
     if _provider() == "brevo":
         url = os.environ.get("BREVO_API_BASE", "https://api.brevo.com/v3") + "/smtp/email"
         headers = {"api-key": os.environ["BREVO_API_KEY"].strip()}
@@ -60,12 +60,12 @@ def _post(to: str, name: str, subject: str, html: str, text: str) -> None:
         raise RuntimeError(f"{_provider()} answered {r.status_code}: {reason}")
 
 
-async def send_email(to: str, name: str, subject: str, html: str, text: str) -> Optional[str]:
+async def send_email(to: str, name: str, subject: str, html: str, text: str, reply_to: Optional[str] = None) -> Optional[str]:
     """Sends one email. Returns None when it was accepted, or the reason it wasn't."""
     if not email_ready():
         return "Email isn't set up yet"
     try:
-        await asyncio.to_thread(_post, to, name, subject, html, text)
+        await asyncio.to_thread(_post, to, name, subject, html, text, reply_to)
         return None
     except Exception as e:
         reason = str(e) if isinstance(e, RuntimeError) else f"couldn't reach the mail service ({type(e).__name__})"

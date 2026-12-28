@@ -6,6 +6,7 @@ import HomeHero from "../components/HomeHero";
 import { Calendar, MapPin, ArrowRight, Quote, Sparkles, Star, Ticket, UserPlus, Handshake, Store, Camera } from "lucide-react";
 import Mandala from "../components/Mandala";
 import { useSiteSettings } from "../api/SiteSettingsContext";
+import { useMemberAuth } from "../api/MemberAuthContext";
 import { apiClient } from "../api/client";
 import TicketPurchaseModal from "../components/TicketPurchaseModal";
 import HomeMagazine from "../components/HomeMagazine";
@@ -47,9 +48,6 @@ export default function Home() {
     apiClient.get("/sponsors")
       .then((r) => setSponsors(Array.isArray(r.data) ? r.data : []))
       .catch(() => setSponsors([]));
-    apiClient.get("/classifieds")
-      .then((r) => setClassifieds(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setClassifieds([]));
     apiClient.get("/feature-highlights")
       .then((r) => setFeatures(Array.isArray(r.data) ? r.data : []))
       .catch(() => setFeatures([]));
@@ -60,6 +58,13 @@ export default function Home() {
       .then((r) => setEventCategories(Array.isArray(r.data) ? r.data : []))
       .catch(() => setEventCategories([]));
   }, []);
+
+  // Listings are for signed-in accounts
+  const { isAuthed } = useMemberAuth();
+  useEffect(() => {
+    if (!isAuthed) { setClassifieds([]); return; }
+    apiClient.get("/classifieds").then((r) => setClassifieds(Array.isArray(r.data) ? r.data : [])).catch(() => setClassifieds([]));
+  }, [isAuthed]);
 
   // Compute "years of service" from Stat 1 if it looks like a year, else default to 58
   const founded = parseInt(s.home_stat_1_value, 10);
@@ -308,7 +313,17 @@ export default function Home() {
                 </div>
               </Link>
             ))}
-            {classifieds.length === 0 && (
+            {!isAuthed && (
+              <div className="col-span-full text-center bg-white border border-stone-200 rounded-xl px-6 py-10" data-testid="home-classifieds-gate">
+                <p className="text-lg font-semibold text-stone-900">Rooms, rides, tutors, furniture, jobs and more</p>
+                <p className="mt-1.5 text-stone-600">Log in or create a free account to see what the community is sharing.</p>
+                <div className="mt-5 flex flex-wrap justify-center gap-3">
+                  <Link to="/login?next=%2Fclassified&mode=signup" className="px-6 py-3 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md font-medium">Create a free account</Link>
+                  <Link to="/login?next=%2Fclassified" className="px-6 py-3 border-2 border-[#8B1A1A] text-[#8B1A1A] rounded-md font-medium">Log in</Link>
+                </div>
+              </div>
+            )}
+            {isAuthed && classifieds.length === 0 && (
               <div className="col-span-full text-center text-stone-600 py-8 border border-dashed border-stone-300 rounded-xl" data-testid="home-classifieds-empty">
                 No listings yet. <Link to="/classified/post-ad" className="font-semibold text-[#8B1A1A] underline underline-offset-2">Post the first one</Link>
               </div>

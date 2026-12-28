@@ -5,7 +5,7 @@ import { apiClient } from "../api/client";
 import { useMemberAuth } from "../api/MemberAuthContext";
 import { useToast } from "../hooks/use-toast";
 import {
-  btn, card, CategoryPill, ClubPill, FeaturedPill, ListingPhoto, longDate, Modal, OfferPill, ShowContact, SignInDialog, SoftPill,
+  btn, card, CategoryPill, ClassifiedsGate, ClubPill, FeaturedPill, ListingPhoto, longDate, Modal, OfferPill, ShowContact, SignInDialog, SoftPill,
   useClassifiedOptions,
 } from "../components/ClassifiedParts";
 
@@ -51,13 +51,14 @@ const Row = ({ label, children }) => (
 export default function ClassifiedListingPage() {
   const { id } = useParams();
   const { pathname } = useLocation();
-  const { isAuthed } = useMemberAuth();
+  const { isAuthed, bootstrapping } = useMemberAuth();
   const options = useClassifiedOptions();
   const [c, setC] = useState(null);
   const [missing, setMissing] = useState(false);
   const [dialog, setDialog] = useState("");
 
   useEffect(() => {
+    if (!isAuthed) return undefined;
     let live = true;
     setC(null); setMissing(false);
     apiClient.get(`/classifieds/${id}`).then((r) => {
@@ -66,9 +67,10 @@ export default function ClassifiedListingPage() {
       apiClient.post(`/classifieds/${id}/track`, { event: "view" }).catch(() => {});
     }).catch(() => live && setMissing(true));
     return () => { live = false; };
-  }, [id]);
+  }, [id, isAuthed]);
   useEffect(() => { if (c) document.title = `${c.title} · Classifieds | India Club of Greater Dayton`; }, [c]);
 
+  if (!isAuthed && !bootstrapping) return <ClassifiedsGate next={pathname} />;
   if (missing) {
     return (
       <div className="bg-[#FBF7F1] min-h-[55vh] px-5 py-20 text-center" data-testid="listing-missing">

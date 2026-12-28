@@ -95,7 +95,7 @@ apiClient.interceptors.response.use(
         ) {
           window.location.href = "/admin/login";
         }
-      } else if (url.startsWith("/members/me")) {
+      } else if (url.startsWith("/members/me") || url.startsWith("/classifieds")) {
         localStorage.removeItem("icgd_member_token");
       }
     }

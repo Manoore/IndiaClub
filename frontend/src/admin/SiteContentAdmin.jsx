@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import MediaUpload from "./MediaUpload";
+import PagesPanel from "./PagesPanel";
 import { useToast } from "../hooks/use-toast";
-import { Loader2, Save, Home as HomeIcon, Info, Phone as PhoneIcon, Share2, Footprints, BarChart3, Heart } from "lucide-react";
+import { Loader2, Save, Home as HomeIcon, Info, Phone as PhoneIcon, Share2, Footprints, BarChart3, Heart, Eye } from "lucide-react";
 
 const TABS = [
   { id: "general", label: "General", icon: Info },
@@ -14,6 +15,7 @@ const TABS = [
   { id: "footer", label: "Footer", icon: Footprints },
   { id: "community", label: "Community & Analytics", icon: BarChart3 },
   { id: "donations", label: "Checkout Donations", icon: Heart },
+  { id: "pages", label: "Pages", icon: Eye },
 ];
 
 const FIELDS = {
@@ -132,6 +134,7 @@ export default function SiteContentAdmin() {
       </div>
 
       <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+        {tab === "pages" ? <PagesPanel /> : <>
         {FIELDS[tab].map((f) => (
           <div key={f.k}>
             <label className="block text-xs uppercase tracking-wider text-stone-500 font-medium mb-1.5">
@@ -191,6 +194,7 @@ export default function SiteContentAdmin() {
             Save Changes
           </button>
         </div>
+        </>}
       </div>
     </div>
   );

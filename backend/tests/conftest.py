@@ -47,3 +47,15 @@ def _sign_in_ticket_buyers():
     requests.post = _post
     yield
     requests.post = _original_post
+
+
+@pytest.fixture
+def programs_published():
+    """The Programs section is unpublished by default; publish it for one test."""
+    t = requests.post(f"{API}/admin/login", json={"username": "admin", "password": "admin123"}).json()["token"]
+
+    def put(on):
+        requests.put(f"{API}/admin/site-settings/pages", headers={"Authorization": f"Bearer {t}"}, json={"path": "/programs", "published": on}).raise_for_status()
+    put(True)
+    yield
+    put(False)

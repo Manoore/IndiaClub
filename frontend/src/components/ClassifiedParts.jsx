@@ -87,6 +87,22 @@ export function Modal({ title, onClose, children, testid }) {
   );
 }
 
+// Listings are for signed-in accounts, free or paid
+export function ClassifiedsGate({ next }) {
+  const to = `/login?next=${encodeURIComponent(next)}`;
+  return (
+    <div className="bg-[#FBF7F1] min-h-[60vh] px-5 py-20 sm:py-28 text-center text-[#2A221D]" data-testid="classifieds-gate">
+      <p className="text-[13px] font-semibold tracking-[0.18em] uppercase text-[#7A6D62]">Community classifieds</p>
+      <h1 className="font-display font-semibold text-[34px] sm:text-[44px] leading-tight text-[#7A1C1C] mt-3 max-w-2xl mx-auto">Log in to see the classifieds</h1>
+      <p className="mt-4 text-[17px] leading-relaxed text-[#5C5048] max-w-lg mx-auto">Listings are shared within our community. A free account is all you need to browse and contact sellers; no paid membership required.</p>
+      <div className="mt-8 flex flex-col sm:flex-row justify-center gap-3">
+        <Link to={`${to}&mode=signup`} className={`${btn.solid} px-6`} data-testid="gate-signup">Create a free account</Link>
+        <Link to={to} className={`${btn.outline} px-6 min-h-[46px]`} data-testid="gate-login">Log in</Link>
+      </div>
+    </div>
+  );
+}
+
 export function SignInDialog({ next, onClose, text }) {
   const to = `/login?next=${encodeURIComponent(next)}`;
   return (

@@ -17,15 +17,16 @@ const DAY = 86400000;
 const soon = (c) => ["live", "featured"].includes(c.state) && c.expires_at && utc(c.expires_at) - Date.now() < 3 * DAY;
 const link = "text-sm font-semibold text-[#7A1C1C] underline underline-offset-2 min-h-[32px] disabled:opacity-50";
 
-function ExtrasDialog({ c, options, onClose }) {
+function ExtrasDialog({ c, me, options, onClose }) {
   const { toast } = useToast();
   const [feature, setFeature] = useState(false);
-  const [months, setMonths] = useState(c.state === "expired" ? 1 : 0);
+  const [months, setMonths] = useState(c.state === "expired" ? options.months[0] : 0);
   const [busy, setBusy] = useState(false);
   const p = options.prices;
-  const rate = c.format === "rich" ? p.rich_month : p.single_month;
+  const rate = c.format === "rich" ? me.prices.rich_renewal : me.prices.single_renewal;
+  const cost = (m) => Math.round((rate || 0) * m / me.period_months * 100) / 100;
   const isFeatured = c.feature_credit > 0 || (c.featured_until && utc(c.featured_until) > new Date());
-  const total = (feature ? p.feature : 0) + months * rate;
+  const total = (feature ? p.feature : 0) + cost(months);
   const pay = async () => {
     setBusy(true);
     try {
@@ -43,10 +44,10 @@ function ExtrasDialog({ c, options, onClose }) {
         <label className="flex gap-3 text-[15px] cursor-pointer"><input type="checkbox" checked={feature} onChange={(e) => setFeature(e.target.checked)} className="mt-1 accent-[#7A1C1C]" data-testid="extras-feature" />
           <span><strong className="font-semibold">Featured strip</strong> · ${p.feature} for {p.feature_days} days<span className="block text-[13px] text-stone-600">Starts {options.next_feature_start ? longDate(options.next_feature_start) : "today"}.</span></span></label>
       )}
-      {c.extra && (
-        <div className="mt-4"><p className="text-[15px] font-semibold mb-2">Add months · ${rate} per month</p>
+      {c.extra && rate != null && (
+        <div className="mt-4"><p className="text-[15px] font-semibold mb-2">Add months · ${rate} per {me.period_months === 1 ? "month" : `${me.period_months} months`}</p>
           <div className="flex flex-wrap gap-2">{options.months.map((m) => (
-            <button key={m} type="button" aria-pressed={months === m} onClick={() => setMonths(months === m ? 0 : m)} className={`rounded-lg border px-3.5 min-h-[42px] text-sm ${months === m ? "bg-[#7A1C1C] border-[#7A1C1C] text-white" : "border-stone-300"}`}>{m} · ${m * rate}</button>))}</div></div>
+            <button key={m} type="button" aria-pressed={months === m} onClick={() => setMonths(months === m ? 0 : m)} className={`rounded-lg border px-3.5 min-h-[42px] text-sm ${months === m ? "bg-[#7A1C1C] border-[#7A1C1C] text-white" : "border-stone-300"}`}>{m} · ${cost(m)}</button>))}</div></div>
       )}
       <button type="button" onClick={pay} disabled={busy || !total} className={`${btn.solid} w-full mt-6`} data-testid="extras-pay">{busy && <Loader2 className="w-4 h-4 animate-spin" />}{total ? `Pay $${total} by card` : "Choose what to add"}</button>
     </Modal>
@@ -75,18 +76,18 @@ export default function MyListingsSection() {
     } finally { setBusy(""); }
   };
   const base = "/members/me/classifieds";
-  const membershipOver = !me.can_post;
+  const n = me.allowance.total;
   return (
     <div id="listings" className="bg-white border border-stone-200 rounded-2xl p-6 scroll-mt-28" data-testid="my-listings">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
           <h2 className="font-display text-2xl text-[#8B1A1A] flex items-center gap-2"><Tag className="w-5 h-5" /> My classifieds</h2>
-          <p className="text-sm text-stone-600 mt-1">{membershipOver ? "Renew your membership to post, and to bring your listings back." : `${Math.min(me.allowance.used, me.allowance.total)} of ${me.allowance.total} free listing${me.allowance.total === 1 ? "" : "s"} used. Reviewed within 48–72 hours.`}</p>
+          <p className="text-sm text-stone-600 mt-1">{n > 0 ? `${Math.min(me.allowance.used, n)} of ${n} free ad${n === 1 ? "" : "s"} used${me.allowance_period === "year" ? " in the last 12 months" : ""}.` : me.prices.single != null ? `Regular ads are $${me.prices.single} per ${me.period_months === 1 ? "month" : `${me.period_months} months`}. Paid members get a free ad.` : ""} Reviewed within 48–72 hours.</p>
         </div>
         {me.can_post && <Link to="/classified/post-ad" className={btn.solid} data-testid="my-listings-post"><Plus className="w-4 h-4" /> Post a listing</Link>}
       </div>
       {me.listings.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-stone-300 py-8 px-4 text-center text-sm text-stone-600">Your membership includes a free listing. Sell something, find a roommate, offer a ride.</p>
+        <p className="rounded-xl border border-dashed border-stone-300 py-8 px-4 text-center text-sm text-stone-600">{n > 0 ? "Your membership includes a free ad. " : ""}Sell something, find a roommate, offer a ride.</p>
       ) : (
         <ul className="divide-y divide-stone-200 border-t border-stone-200">
           {me.listings.map((c) => {
@@ -103,8 +104,8 @@ export default function MyListingsSection() {
                   {c.state === "rejected" && <p className="text-rose-800 flex gap-1.5"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /><span><strong>{c.reject_reason}.</strong> {c.reject_note} Edit it and submit again.</span></p>}
                   {c.state === "removed" && <p className="text-rose-800">Taken down by the club: {c.reject_reason}. {c.reject_note}</p>}
                   {c.state === "pending" && <p className="flex gap-1.5"><Clock className="w-4 h-4 mt-0.5 shrink-0" /> A reviewer checks it within 48–72 hours.</p>}
-                  {c.state === "awaiting_payment" && <p>Pay for the extra listing to send it for review.</p>}
-                  {c.state === "expired" && <p>{membershipOver ? "Hidden because your membership ended. It comes back when you renew." : c.extra ? "The paid months are over. Add more to show it again." : "Your membership no longer covers this type of listing."}</p>}
+                  {c.state === "awaiting_payment" && <p>Pay for this ad to send it for review.</p>}
+                  {c.state === "expired" && <p>{c.extra ? "The paid time is over. Renew it to show it again." : !me.paid_member ? "Hidden because your membership ended. It comes back when you renew." : "Your membership no longer covers this type of listing."}</p>}
                   {c.under_review && <p className="text-amber-800">Hidden while a reviewer checks reports about it.</p>}
                   {soon(c) && <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="listing-expiring"><strong>Ends {longDate(c.expires_at)}.</strong> {c.extra ? "Add months to keep it up." : "Renew your membership to keep it up."}</p>}
                   {live && !soon(c) && <p className="flex gap-1.5"><CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-700" /><span>{c.expires_at ? `Live through ${longDate(c.expires_at)}.` : "Live."}{c.state === "featured" && ` Featured until ${longDate(c.featured_until)}.`}{c.state === "live" && c.featured_from && utc(c.featured_from) > new Date() && ` Featured from ${longDate(c.featured_from)}.`}</span></p>}
@@ -129,7 +130,7 @@ export default function MyListingsSection() {
           })}
         </ul>
       )}
-      {extras && options?.prices && <ExtrasDialog c={extras} options={options} onClose={() => setExtras(null)} />}
+      {extras && options?.prices && <ExtrasDialog c={extras} me={me} options={options} onClose={() => setExtras(null)} />}
     </div>
   );
 }

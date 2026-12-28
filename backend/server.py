@@ -57,6 +57,9 @@ from sponsorships import (
 from reports import router as reports_router
 from community import public_router as community_public_router, admin_router as community_admin_router, ensure_slugs
 from magazine import public_router as magazine_router, ensure_magazine_slugs
+from emailer import message, send_email
+from site_pages import (PROGRAMS, TAX_RETURNS, apply_december_feedback, file_is_restricted, hidden_paths, require_published,
+                        router as site_pages_router, without_hidden_links)
 from password_links import router as password_links_router
 from classifieds import public_router as classifieds_router, admin_router as classifieds_admin_router, ensure_classifieds
 from spam import spam_guard, check_login_allowed, record_login_failure, clear_login_failures
@@ -471,7 +474,7 @@ async def _store_upload(file: UploadFile) -> dict:
 @api.get("/files/{fid}")
 async def get_file(fid: str):
     doc = await db.files.find_one({"id": fid})
-    if not doc:
+    if not doc or await file_is_restricted(fid):
         raise HTTPException(404, "Not found")
     mime = doc.get("mime_type") or "application/octet-stream"
     headers = {
@@ -570,8 +573,24 @@ async def subscribe(body: Subscriber):
 
 @api.post("/contact", dependencies=[Depends(spam_guard)])
 async def contact(body: ContactMessage):
-    await db.contact_messages.insert_one(body.model_dump())
-    return {"ok": True, "id": body.id}
+    """Kept in Admin > Contact Messages and emailed to the club. Success is only reported once the email was accepted."""
+    name, subject = " ".join(body.name.split())[:100], " ".join((body.subject or "").split())
+    text = body.message.strip()
+    if not name or not text:
+        raise HTTPException(400, "Please add your " + ("name" if not name else "message"))
+    d = {**body.model_dump(), "id": gen_id(), "name": name, "subject": subject, "message": text, "read": False,
+         "emailed": False, "created_at": datetime.utcnow()}
+    await db.contact_messages.insert_one(dict(d))
+    s = await db.site_settings.find_one({"id": "main"}) or {}
+    to = (s.get("contact_email") or "contact@indiaclubdayton.org").strip()
+    html, plain = message("New message from the website", [f"From: {name} ({body.email})", f"Subject: {subject or 'none'}",
+                                                            *[p for p in text.splitlines() if p.strip()]],
+                          footer="Reply to this email to answer them directly.")
+    error = await send_email(to, "India Club", f"Website message: {subject or name}", html, plain, reply_to=str(body.email))
+    if error:
+        raise HTTPException(502, f"We couldn't deliver your message just now. Please email us at {to} instead, or try again later.")
+    await db.contact_messages.update_one({"id": d["id"]}, {"$set": {"emailed": True}})
+    return {"ok": True, "id": d["id"]}
 
 
 @api.post("/donations", dependencies=[Depends(spam_guard)])
@@ -611,16 +630,19 @@ async def list_awardees(type: Optional[str] = None):
 
 @api.get("/tax-returns")
 async def list_tax():
+    await require_published(TAX_RETURNS)
     return _strip(await db.tax_returns.find().sort("year", -1).to_list(100))
 
 
 @api.get("/programs")
 async def list_programs():
-    return _strip(await db.programs.find().sort("order", 1).to_list(100))
+    await require_published(PROGRAMS)
+    return _strip(await db.programs.find({"published": {"$ne": False}}).sort("order", 1).to_list(100))
 
 
 @api.get("/programs/{slug}")
 async def get_program(slug: str):
+    await require_published(f"{PROGRAMS}/{slug}")
     p = await db.programs.find_one({"slug": slug})
     if not p:
         raise HTTPException(404, "Not found")
@@ -634,17 +656,17 @@ async def list_plans():
 
 @api.get("/perks")
 async def list_perks():
-    return _strip(await db.perks.find({"active": True}).sort("order", 1).to_list(200))
+    return await without_hidden_links(_strip(await db.perks.find({"active": True}).sort("order", 1).to_list(200)), "link")
 
 
 @api.get("/hero-slides")
 async def list_hero_slides():
-    return _strip(await db.hero_slides.find({"active": True}).sort("order", 1).to_list(50))
+    return await without_hidden_links(_strip(await db.hero_slides.find({"active": True}).sort("order", 1).to_list(50)), "cta_link")
 
 
 @api.get("/feature-highlights")
 async def list_feature_highlights():
-    return _strip(await db.feature_highlights.find({"active": True}).sort("order", 1).to_list(50))
+    return await without_hidden_links(_strip(await db.feature_highlights.find({"active": True}).sort("order", 1).to_list(50)), "link")
 
 
 @api.get("/testimonials")
@@ -688,6 +710,7 @@ async def get_site_settings():
         await db.site_settings.insert_one(default)
         s = default
     s.pop("_id", None)
+    s["hidden_pages"] = await hidden_paths()
     return s
 
 
@@ -1107,6 +1130,7 @@ app.include_router(family_admin_router)
 app.include_router(admin_security_router)
 app.include_router(admin_users_router)
 app.include_router(password_links_router)
+app.include_router(site_pages_router)
 app.include_router(sponsorships_public_router)
 app.include_router(sponsorships_admin_router)
 app.include_router(reports_router)
@@ -1227,6 +1251,7 @@ async def run_migrations():
     await ensure_slugs()
     await ensure_magazine_slugs()
     await ensure_classifieds()
+    await apply_december_feedback()
     await load_custom_roles()
 
 

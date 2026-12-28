@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { apiClient } from "../api/client";
+import { useMemberAuth } from "../api/MemberAuthContext";
 import {
-  ago, btn, card, CategoryPill, ClubPill, FeaturedPill, isFree, listingPath, ListingPhoto, meta, OfferPill, posted, ShowContact, SoftPill,
+  ago, btn, card, CategoryPill, ClassifiedsGate, ClubPill, FeaturedPill, isFree, listingPath, ListingPhoto, meta, OfferPill, posted, ShowContact, SoftPill,
   useClassifiedOptions, utc,
 } from "../components/ClassifiedParts";
 import ClassifiedPostPage from "./ClassifiedPostPage";
@@ -109,11 +110,20 @@ const Select = ({ children, wrap = "", className = "", ...p }) => (
   </div>
 );
 
+const postText = (o) => {
+  const t = (k) => o?.types?.find((x) => x.key === k);
+  if (!t("free")) return "Paid members get a free ad with their membership.";
+  const per = o.period_months === 1 ? "month" : `${o.period_months} months`;
+  return [t("individual").free_regular > 0 && "Paid members get a free regular ad with their membership.", t("business").free_enhanced > 0 && "Business members get a free ad with a photo.",
+    t("free").regular_price != null && `With a free account, a regular ad is $${t("free").regular_price} per ${per}.`].filter(Boolean).join(" ");
+};
+
 function Browse() {
   const options = useClassifiedOptions();
   const [params, setParams] = useSearchParams();
   const [items, setItems] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [q, setQ] = useState(params.get("q") || "");
   const [area, setArea] = useState("");
   const [only, setOnly] = useState([]);
@@ -122,7 +132,7 @@ function Browse() {
   const [openFilters, setOpenFilters] = useState(false);
   const category = params.get("category") || "";
 
-  useEffect(() => { apiClient.get("/classifieds").then((r) => setItems(r.data || [])).catch(() => setFailed(true)); }, []);
+  useEffect(() => { apiClient.get("/classifieds").then((r) => setItems(r.data || [])).catch((e) => (e.response?.status === 401 ? setExpired(true) : setFailed(true))); }, []);
   useEffect(() => { setShown(PAGE); }, [q, area, only, sort, category]);
 
   const pickCategory = (key) => setParams((p) => { if (key) p.set("category", key); else p.delete("category"); return p; }, { replace: true });
@@ -152,6 +162,7 @@ function Browse() {
   const clear = () => { setQ(""); setArea(""); setOnly([]); pickCategory(""); };
   const chip = (on) => `shrink-0 rounded-full border px-4 min-h-[44px] text-sm font-medium transition-colors ${on ? "bg-[#2A221D] border-[#2A221D] text-white" : "bg-white border-[#DDD2C3] text-[#2A221D] hover:border-[#7A1C1C]"}`;
 
+  if (expired) return <ClassifiedsGate next="/classified" />;
   return (
     <div className="-mb-24 pb-24 bg-[#FBF7F1] text-[#2A221D]" data-testid="classifieds-page">
       <section className="bg-[#7A1C1C]">
@@ -254,7 +265,7 @@ function Browse() {
         <section className="mt-14 lg:-mx-8 rounded-2xl bg-[#F3EBDF] px-5 sm:px-8 py-8 flex flex-col lg:flex-row lg:items-center gap-6 lg:gap-9">
           <div className="flex-1">
             <h2 className="font-display font-semibold text-[26px] leading-tight">Post your own listing</h2>
-            <p className="mt-2 text-[15px] leading-relaxed text-[#5C5048]">Members get one free single-line listing for their whole membership; Business members get one free listing with a photo. Extra listings: ${p?.single_month ?? 10} / month, or ${p?.rich_month ?? 25} / month for Business. Listings are reviewed within 48–72 hours.</p>
+            <p className="mt-2 text-[15px] leading-relaxed text-[#5C5048]">{postText(options)} Listings are reviewed within 48–72 hours.</p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">
             <Link to="/classified/post-ad" className={btn.solid}>Post a listing</Link>
@@ -269,7 +280,11 @@ function Browse() {
 // Older menu links (categories, locations, all-ads, post-ads) keep working
 export default function ClassifiedPage() {
   const { sub } = useParams();
+  const { search } = useLocation();
+  const { isAuthed, bootstrapping } = useMemberAuth();
   if (sub === "business-directory") return <Navigate to="/business-directory" replace />;
   if (sub === "post-ad" || sub === "post-ads") return <ClassifiedPostPage />;
+  if (bootstrapping) return <div className="bg-[#FBF7F1] min-h-[60vh] flex items-center justify-center"><Loader2 className="w-7 h-7 animate-spin text-[#7A1C1C]" aria-label="Loading" /></div>;
+  if (!isAuthed) return <ClassifiedsGate next={`/classified${search}`} />;
   return <Browse />;
 }

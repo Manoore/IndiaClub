@@ -1,25 +1,27 @@
 """Community classifieds: member listings, review queue, featured strip and paid extras.
 
 Rules (ICGD classifieds requirements, Dec 2026):
-- Anyone can browse. Contact details are only given to signed-in accounts that ask for them.
-- Paid members get one live listing for their whole membership: a single line, or for Business members a
-  "rich" listing with a photo, description, website and member offer. Admins can grant more.
-- Extra listings are paid upfront by the month; a featured slot is paid per 30 days, at most 6 at a time.
+- Listings are for signed-in accounts, free or paid. Contact details are given one at a time, when asked for.
+- Two kinds of ad: regular (a single line) and enhanced ("rich": photo, description, website and member offer).
+- What each account type gets free, what it pays, for how long, and the renewal price are set by admins
+  (Classifieds > Pricing). Orders keep the price they were made at, so a change only affects later purchases.
+- Paid ads are bought upfront; a featured slot is paid separately, at most 6 at a time.
 - Every listing is reviewed before it goes live, and again after its owner edits it.
-- A listing is shown only while its owner's membership is active (and, for extras, while it is paid for),
-  so it disappears on expiry and returns on renewal without anyone touching it.
+- A free ad is shown while its owner's membership covers it, and a paid ad until its paid time ends,
+  so ads disappear on expiry and return on renewal without anyone touching them.
 
 Stored statuses: draft, awaiting_payment, pending, live, closed, rejected, removed. "expired" and
 "featured" are worked out from dates when a listing is read.
 """
 import asyncio
 import base64
+import copy
 import io
 import re
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -37,10 +39,22 @@ public_router = APIRouter(prefix="/api")
 admin_router = APIRouter(prefix="/api/admin", dependencies=[Depends(admin_guard)])
 
 AREAS = ["Dayton", "Centerville", "Beavercreek", "Kettering", "Springboro", "Oakwood", "Online / anywhere"]
-SINGLE_MONTHLY, RICH_MONTHLY = 10.0, 25.0
-FEATURE_PRICE, FEATURE_DAYS, FEATURE_SLOTS = 50.0, 30, 6
+FEATURE_DAYS, FEATURE_SLOTS = 30, 6
 MONTH_CHOICES = (1, 3, 6, 12)
-FREE_LISTINGS = 1
+ACCOUNT_TYPES = {"free": "Free Account", "student": "Student", "individual": "Individual", "family": "Family", "business": "Business",
+                 "silver": "Silver", "gold": "Gold", "lifetime": "Lifetime", "honorary": "Honorary"}
+
+
+def _default_type(key: str) -> dict:
+    business = key == "business"
+    return {"regular_price": 10.0, "regular_renewal": 10.0, "enhanced_price": 25.0 if business else None,
+            "enhanced_renewal": 25.0 if business else None,
+            "free_regular": 0 if key == "free" or business else 1, "free_enhanced": 1 if business else 0}
+
+
+# Used until an admin saves Classifieds > Pricing. A price of None means that ad isn't offered to that account type.
+_pricing = {"period_months": 1, "allowance_period": "current", "feature_price": 50.0, "feature_days": FEATURE_DAYS,
+            "types": {k: _default_type(k) for k in ACCOUNT_TYPES}}
 REPORTS_TO_HIDE = 3
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 REJECT_REASONS = ["Wrong category", "Missing details", "Not allowed", "Duplicate"]
@@ -85,8 +99,39 @@ async def categories(include_hidden: bool = False) -> List[dict]:
     return items if include_hidden else [c for c in items if not c.get("hidden")]
 
 
-def monthly_price(fmt: str) -> float:
-    return RICH_MONTHLY if fmt == "rich" else SINGLE_MONTHLY
+async def pricing() -> dict:
+    """Current prices and allowances, refreshed from the database."""
+    saved = await db.classified_pricing.find_one({"id": "main"}) or {}
+    for k in ("period_months", "allowance_period", "feature_price", "feature_days"):
+        if saved.get(k) is not None:
+            _pricing[k] = saved[k]
+    for k, row in (saved.get("types") or {}).items():
+        if k in ACCOUNT_TYPES:
+            _pricing["types"][k] = {**_default_type(k), **row}
+    return _pricing
+
+
+def month_choices(p: dict) -> List[int]:
+    return [m for m in MONTH_CHOICES if m % p["period_months"] == 0]
+
+
+def account_type(m: Optional[dict]) -> str:
+    """Which row of the price table applies. No membership, or one that ended, counts as a free account."""
+    mem = (m or {}).get("membership") or {}
+    # Past the end date counts as expired even before the background job updates the record
+    ended = not mem.get("lifetime") and isinstance(mem.get("end_date"), datetime) and mem["end_date"] < _now()
+    if ended or not paid_member(mem):
+        return "free"
+    if mem.get("lifetime"):
+        return "lifetime"
+    return next((k for k in (mem.get("tier"), mem.get("plan")) if k in ACCOUNT_TYPES and k != "free"), "individual")
+
+
+def _rates(p: dict, m: Optional[dict], fmt: str) -> tuple:
+    """(price, renewal price) per period; None when this ad isn't sold to this account type."""
+    row, kind = p["types"][account_type(m)], "enhanced" if fmt == "rich" else "regular"
+    price = row[f"{kind}_price"]
+    return price, (row[f"{kind}_renewal"] if row[f"{kind}_renewal"] is not None else price)
 
 
 def _has_contact(text: str) -> bool:
@@ -97,11 +142,13 @@ def owner_ok(c: dict, owner: Optional[dict]) -> bool:
     """The owner's membership still entitles them to this kind of listing."""
     if not c.get("member_id"):
         return True  # club notices and listings an admin added
-    mem = (owner or {}).get("membership") or {}
-    # Past the end date counts as expired even before the background job updates the record
-    if not mem.get("lifetime") and isinstance(mem.get("end_date"), datetime) and mem["end_date"] < _now():
-        return False
-    return business_eligible(owner) if c.get("format") == "rich" else paid_member((owner or {}).get("membership"))
+    if c.get("extra"):
+        return True  # bought: shown for the time paid, whatever the membership does
+    kind = account_type(owner)
+    row = _pricing["types"][kind]
+    if c.get("format") == "rich":
+        return row["free_enhanced"] > 0 or (kind != "free" and business_eligible(owner))
+    return kind != "free" or row["free_regular"] > 0
 
 
 def state_of(c: dict, owner: Optional[dict], now: datetime) -> str:
@@ -119,7 +166,7 @@ def state_of(c: dict, owner: Optional[dict], now: datetime) -> str:
 def expires_at(c: dict, owner: Optional[dict]) -> Optional[datetime]:
     ends = []
     mem = (owner or {}).get("membership") or {}
-    if c.get("member_id") and not mem.get("lifetime") and isinstance(mem.get("end_date"), datetime):
+    if c.get("member_id") and not c.get("extra") and account_type(owner) != "free" and not mem.get("lifetime") and isinstance(mem.get("end_date"), datetime):
         ends.append(mem["end_date"])
     if c.get("extra") and c.get("paid_until"):
         ends.append(c["paid_until"])
@@ -158,6 +205,7 @@ def _public(c: dict, state: str, cats: dict, biz: dict) -> dict:
 
 async def _live(f: Optional[dict] = None) -> List[tuple]:
     """(listing, state) for everything the public may see, newest first."""
+    await pricing()
     items = await db.classifieds.find({"status": "live", **(f or {})}).to_list(2000)
     owners, now = await _owners(items), _now()
     out = []
@@ -211,15 +259,19 @@ async def _use_feature_credit(c: dict):
 
 
 # ===================== Paid extras =====================
-async def _open_order(c: dict, member: dict, *, months: int = 0, feature: bool = False) -> Optional[dict]:
+async def _open_order(c: dict, member: dict, *, months: int = 0, feature: bool = False, renew: bool = False) -> Optional[dict]:
     """An unpaid order for the chosen extras. Payment is applied by apply_order_status."""
-    lines = []
+    lines, p = [], await pricing()
     if months:
-        rate = monthly_price(c["format"])
-        what = "Business listing" if c["format"] == "rich" else "single-line listing"
-        lines.append([f"Extra {what}: {months} month{'s' if months != 1 else ''} at ${rate:.0f}", round(rate * months, 2)])
+        price, renewal = _rates(p, member, c["format"])
+        rate = renewal if renew else price
+        if rate is None:
+            raise HTTPException(400, "This kind of ad isn't available for your account type")
+        what = ("Enhanced ad with photo" if c["format"] == "rich" else "Regular ad") + (" renewal" if renew else "")
+        lines.append([f"{what}: {months} month{'s' if months != 1 else ''}", round(rate * months / p["period_months"], 2)])
     if feature:
-        lines.append([f"Featured listing: {FEATURE_DAYS} days", FEATURE_PRICE])
+        lines.append([f"Featured listing: {p['feature_days']} days", p["feature_price"]])
+    amount = round(sum(l[1] for l in lines), 2)
     if not lines:
         await db.classified_orders.update_many({"listing_id": c["id"], "payment_status": "pending"}, {"$set": {"payment_status": "cancelled"}})
         return None
@@ -227,14 +279,15 @@ async def _open_order(c: dict, member: dict, *, months: int = 0, feature: bool =
     if not configured():
         raise HTTPException(503, "Card payments aren't available right now, so paid extras can't be bought. Your free listing isn't affected.")
     same = await db.classified_orders.find_one({"listing_id": c["id"], "months": months, "feature": feature,
-                                                "format": c["format"], "payment_status": "pending"})
+                                                "format": c["format"], "amount": amount, "payment_status": "pending"})
     if same:
         return same
     # A changed choice replaces the earlier unpaid one
     await db.classified_orders.update_many({"listing_id": c["id"], "payment_status": "pending"}, {"$set": {"payment_status": "cancelled"}})
     o = {"id": gen_id(), "listing_id": c["id"], "listing_title": c["title"], "format": c["format"], "member_id": member["id"],
          "email": member.get("email"), "name": f"{member.get('first_name', '')} {member.get('last_name', '')}".strip(),
-         "months": months, "feature": feature, "lines": lines, "amount": round(sum(l[1] for l in lines), 2),
+         "months": months, "feature": feature, "lines": lines, "amount": amount, "feature_days": p["feature_days"],
+         "account_type": account_type(member),
          "payment_status": "pending", "payment_method": "stripe", "created_at": _now()}
     await db.classified_orders.insert_one(dict(o))
     return o
@@ -252,7 +305,7 @@ async def apply_order_status(order: dict, status: str, actor: str = "stripe"):
         if order.get("months"):
             inc["months_credit"] = int(order["months"])
         if order.get("feature"):
-            inc["feature_credit"] = FEATURE_DAYS
+            inc["feature_credit"] = int(order.get("feature_days") or FEATURE_DAYS)
         await db.classifieds.update_one({"id": order["listing_id"]}, {"$inc": inc, **({"$set": {"extra": True}} if order.get("months") else {})})
         await db.classifieds.update_one({"id": order["listing_id"], "status": "awaiting_payment"},
                                         {"$set": {"status": "pending", "submitted_at": now}})
@@ -272,10 +325,11 @@ async def apply_order_status(order: dict, status: str, actor: str = "stripe"):
             elif c.get("paid_until"):
                 upd.update(months_credit=0, paid_until=max(now, add_months(c["paid_until"], left)))
         if order.get("feature"):
-            if int(c.get("feature_credit") or 0) >= FEATURE_DAYS:
-                upd["feature_credit"] = int(c["feature_credit"]) - FEATURE_DAYS
+            days = int(order.get("feature_days") or FEATURE_DAYS)
+            if int(c.get("feature_credit") or 0) >= days:
+                upd["feature_credit"] = int(c["feature_credit"]) - days
             elif c.get("featured_until"):
-                upd["featured_until"] = max(now, c["featured_until"] - timedelta(days=FEATURE_DAYS))
+                upd["featured_until"] = max(now, c["featured_until"] - timedelta(days=days))
         if upd:
             await db.classifieds.update_one({"id": order["listing_id"]}, {"$set": upd})
         await audit(actor, "classified", order["listing_id"], "extras_refunded", note=f"{order['listing_title']}: ${order['amount']:.2f}")
@@ -299,7 +353,7 @@ async def _use_credits(listing_id: str):
 
 # ===================== Public =====================
 @public_router.get("/classifieds")
-async def list_classifieds():
+async def list_classifieds(_: str = Depends(require_member)):
     live = await _live()
     cats = {c["key"]: c for c in await categories(True)}
     biz = await _businesses([c for c, _ in live])
@@ -308,12 +362,13 @@ async def list_classifieds():
 
 @public_router.get("/classifieds/options")
 async def classified_options():
-    now = _now()
-    start = next_free_start(await _slots(), now)
+    now, p = _now(), await pricing()
+    start = next_free_start(await _slots(), now, p["feature_days"])
     return {
         "categories": await categories(), "areas": AREAS,
-        "prices": {"single_month": SINGLE_MONTHLY, "rich_month": RICH_MONTHLY, "feature": FEATURE_PRICE, "feature_days": FEATURE_DAYS},
-        "months": list(MONTH_CHOICES), "not_allowed": NOT_ALLOWED, "report_reasons": REPORT_REASONS,
+        "prices": {"feature": p["feature_price"], "feature_days": p["feature_days"]}, "period_months": p["period_months"],
+        "allowance_period": p["allowance_period"], "months": month_choices(p),
+        "types": [{"key": k, "name": n, **p["types"][k]} for k, n in ACCOUNT_TYPES.items()], "not_allowed": NOT_ALLOWED, "report_reasons": REPORT_REASONS,
         "next_feature_start": None if start <= now else start,
     }
 
@@ -326,7 +381,7 @@ async def _visible_one(cid: str) -> tuple:
 
 
 @public_router.get("/classifieds/{cid}")
-async def get_classified(cid: str):
+async def get_classified(cid: str, _: str = Depends(require_member)):
     c, s = await _visible_one(cid)
     cats = {x["key"]: x for x in await categories(True)}
     out = _public(c, s, cats, await _businesses([c]))
@@ -358,7 +413,7 @@ class TrackIn(BaseModel):
 
 
 @public_router.post("/classifieds/{cid}/track", dependencies=[Depends(spam_guard)])
-async def track(cid: str, body: TrackIn):
+async def track(cid: str, body: TrackIn, _: str = Depends(require_member)):
     field = {"view": "views", "share": "shares"}.get(body.event)
     if not field:
         raise HTTPException(400, "Unknown event")
@@ -453,9 +508,29 @@ async def _fields(body, member_id: Optional[str], complete: bool) -> dict:
 
 
 async def _allowance(m: dict, exclude: Optional[str] = None) -> dict:
-    used = await db.classifieds.count_documents({"member_id": m["id"], "extra": {"$ne": True}, "status": {"$in": list(USES_ALLOWANCE)},
-                                                 "id": {"$ne": exclude}})
-    return {"total": FREE_LISTINGS + int(m.get("classified_extra") or 0), "used": used}
+    """Free ads for this account type, used and left. An enhanced allowance can also be spent on a regular ad."""
+    p = await pricing()
+    row, bonus = p["types"][account_type(m)], int(m.get("classified_extra") or 0)
+    total = {"single": row["free_regular"], "rich": row["free_enhanced"]}
+    total["rich" if total["rich"] else "single"] += bonus
+    used, counted = {"single": 0, "rich": 0}, set()
+    if p["allowance_period"] == "year":
+        async for u in db.classified_usage.find({"member_id": m["id"], "at": {"$gt": _now() - timedelta(days=365)}, "listing_id": {"$ne": exclude}}):
+            used[u["format"]] += 1
+            counted.add(u["listing_id"])
+    async for c in db.classifieds.find({"member_id": m["id"], "extra": {"$ne": True}, "status": {"$in": list(USES_ALLOWANCE)}, "id": {"$ne": exclude}}):
+        if c["id"] not in counted:
+            used["rich" if c.get("format") == "rich" else "single"] += 1
+    spill = max(0, used["single"] - total["single"])
+    rich_left = max(0, total["rich"] - used["rich"] - spill)
+    return {"total": sum(total.values()), "used": sum(used.values()),
+            "left": {"rich": rich_left, "single": max(0, total["single"] - used["single"]) + rich_left}, "by_kind": total}
+
+
+async def _may_post(m: dict, fmt: str) -> bool:
+    """This account type gets this kind of ad free, or can buy it."""
+    a = await _allowance(m)
+    return bool(a["by_kind"]["rich"] or (fmt == "single" and a["by_kind"]["single"]) or _rates(_pricing, m, fmt)[0] is not None)
 
 
 def _mine(c: dict, m: dict, orders: dict) -> dict:
@@ -475,9 +550,14 @@ async def my_listings(member_id: str = Depends(require_member)):
     m = await _member(member_id)
     items = await db.classifieds.find({"member_id": member_id}).sort("created_at", -1).to_list(200)
     orders = {o["listing_id"]: o async for o in db.classified_orders.find({"member_id": member_id, "payment_status": {"$in": ["pending", "failed"]}})}
-    mem = m.get("membership") or {}
+    mem, kind, allow = m.get("membership") or {}, account_type(m), await _allowance(m)
+    single, rich = _rates(_pricing, m, "single"), _rates(_pricing, m, "rich")
+    may = {f: await _may_post(m, f) for f in ("single", "rich")}
     return {
-        "can_post": paid_member(mem), "business": business_eligible(m), "allowance": await _allowance(m),
+        "can_post": may["single"] or may["rich"], "business": may["rich"], "paid_member": kind != "free",
+        "account_type": kind, "account_name": ACCOUNT_TYPES[kind],
+        "allowance": {"total": allow["total"], "used": allow["used"]}, "free_left": allow["left"], "allowance_period": _pricing["allowance_period"],
+        "prices": {"single": single[0], "single_renewal": single[1], "rich": rich[0], "rich_renewal": rich[1]}, "period_months": _pricing["period_months"],
         "tier": mem.get("tier"), "plan": mem.get("plan"), "valid_through": mem.get("end_date"), "lifetime": bool(mem.get("lifetime")),
         "email": m.get("email"),
         "listings": [_mine(c, m, orders) for c in items],
@@ -485,10 +565,9 @@ async def my_listings(member_id: str = Depends(require_member)):
 
 
 async def _save(body: ListingIn, m: dict, before: Optional[dict]) -> dict:
-    if not paid_member(m.get("membership")):
-        raise HTTPException(403, "Posting is for paid members. Join or renew your membership to post a listing.")
-    if body.format == "rich" and not business_eligible(m):
-        raise HTTPException(403, "Listings with a photo are for Business members.")
+    if not await _may_post(m, body.format):
+        raise HTTPException(403, "Ads with a photo aren't available for your account type." if body.format == "rich"
+                            else "Posting isn't available for your account type.")
     if body.action not in ("draft", "submit"):
         raise HTTPException(400, "Unknown action")
     submit = body.action == "submit"
@@ -506,18 +585,25 @@ async def _save(body: ListingIn, m: dict, before: Optional[dict]) -> dict:
     if covered and before.get("format") != c["format"]:
         raise HTTPException(400, "A paid listing keeps its type. Post a new listing to use the other type.")
     if submit and not covered:
-        allow = await _allowance(m, c["id"])
-        if allow["used"] < allow["total"]:
+        # An ad already on the board or in review keeps its free place; posting again uses a new one
+        same_ad = bool(before and before["status"] in USES_ALLOWANCE and owner_ok(before, m))
+        allow = await _allowance(m, c["id"] if same_ad else None)
+        # ...even if an admin has lowered the number of free ads since
+        if allow["left"][c["format"]] > 0 or (same_ad and not before.get("extra") and before.get("format") == c["format"]):
             c["extra"] = False  # there's room, so nobody is charged for an extra they don't need
         else:
             months = int(body.extra_months or 0)
-            if months not in MONTH_CHOICES:
-                raise HTTPException(400, "Your free listing is already in use. Tick \"This is an extra listing\" and choose the months, "
-                                         "or mark your other listing as sold first.")
+            if _rates(_pricing, m, c["format"])[0] is None:
+                raise HTTPException(400, "You've used your free ads, and this kind isn't sold to your account type")
+            if months not in month_choices(_pricing):
+                raise HTTPException(400, "Choose how many months to pay for" if not allow["total"] else
+                                    "Your free ad is already used. Choose how many months to pay for, or mark your other ad as sold first.")
             c["extra"] = True
     feature = bool(submit and body.feature and not int(c.get("feature_credit") or 0)
                    and not (c.get("featured_until") and c["featured_until"] > now))
-    order = await _open_order(c, m, months=months, feature=feature) if submit else None
+    order = await _open_order(c, m, months=months, feature=feature, renew=bool(before and before.get("extra") and before.get("paid_until"))) if submit else None
+    if submit and not c.get("extra") and not (before and before["status"] in USES_ALLOWANCE):
+        await db.classified_usage.insert_one({"id": gen_id(), "member_id": m["id"], "listing_id": c["id"], "format": c["format"], "at": now})
     c.update(status="draft" if not submit else "awaiting_payment" if months else "pending", updated_at=now,
              reject_reason=None, reject_note=None)
     if submit:
@@ -577,11 +663,11 @@ async def buy_extras(cid: str, body: ExtrasIn, member_id: str = Depends(require_
     c, m = await _own(cid, member_id), await _member(member_id)
     if c["status"] != "live" or not owner_ok(c, m):
         raise HTTPException(400, "This is available once your listing is live")
-    if body.months and (body.months not in MONTH_CHOICES or not c.get("extra")):
-        raise HTTPException(400, "Choose 1, 3, 6 or 12 months for an extra listing")
+    if body.months and (body.months not in month_choices(await pricing()) or not c.get("extra")):
+        raise HTTPException(400, "Choose one of the listed lengths for a paid ad")
     if body.feature and (int(c.get("feature_credit") or 0) or (c.get("featured_until") and c["featured_until"] > _now())):
         raise HTTPException(400, "This listing is already featured")
-    order = await _open_order(c, m, months=body.months, feature=body.feature)
+    order = await _open_order(c, m, months=body.months, feature=body.feature, renew=True)
     if not order:
         raise HTTPException(400, "Choose what to add")
     return {"order": {"id": order["id"], "amount": order["amount"]}}
@@ -625,8 +711,8 @@ async def _store_photo(file: UploadFile, member_id: Optional[str]) -> dict:
 
 @public_router.post("/members/me/classifieds/upload", dependencies=[Depends(spam_guard)])
 async def upload_photo(file: UploadFile = File(...), member_id: str = Depends(require_member)):
-    if not business_eligible(await _member(member_id)):
-        raise HTTPException(403, "Listings with a photo are for Business members.")
+    if not await _may_post(await _member(member_id), "rich"):
+        raise HTTPException(403, "Ads with a photo aren't available for your account type.")
     return await _store_photo(file, member_id)
 
 
@@ -644,6 +730,7 @@ async def _load(cid: str) -> dict:
 
 @admin_router.get("/classifieds")
 async def admin_list():
+    await pricing()
     items = await db.classifieds.find({"status": {"$ne": "draft"}}).to_list(5000)
     owners, now = await _owners(items), _now()
     paid = {}
@@ -726,6 +813,53 @@ async def edit_category(cat_id: str, body: CategoryIn, request: Request):
     return {"ok": True}
 
 
+class TypePrices(BaseModel):
+    regular_price: Optional[float] = Field(default=None, ge=1, le=1000)
+    regular_renewal: Optional[float] = Field(default=None, ge=1, le=1000)
+    enhanced_price: Optional[float] = Field(default=None, ge=1, le=1000)
+    enhanced_renewal: Optional[float] = Field(default=None, ge=1, le=1000)
+    free_regular: int = Field(default=0, ge=0, le=20)
+    free_enhanced: int = Field(default=0, ge=0, le=20)
+
+
+class PricingIn(BaseModel):
+    period_months: Literal[1, 3, 6, 12]
+    allowance_period: Literal["current", "year"]
+    feature_price: float = Field(ge=1, le=1000)
+    feature_days: int = Field(ge=1, le=365)
+    types: Dict[str, TypePrices]
+
+
+async def _pricing_view() -> dict:
+    p = await pricing()
+    return {**{k: v for k, v in p.items() if k != "types"},
+            "types": [{"key": k, "name": n, **p["types"][k]} for k, n in ACCOUNT_TYPES.items()]}
+
+
+@admin_router.get("/classifieds/pricing")
+async def get_pricing():
+    return await _pricing_view()
+
+
+@admin_router.put("/classifieds/pricing")
+async def save_pricing(body: PricingIn, request: Request):
+    """Applies to purchases made from now on; orders and paid time already bought are never recalculated."""
+    if set(body.types) - set(ACCOUNT_TYPES):
+        raise HTTPException(400, "Unknown account type")
+    before = copy.deepcopy(await pricing())
+    new = body.model_dump()
+    new["types"] = {**before["types"], **new["types"]}
+    await db.classified_pricing.update_one({"id": "main"}, {"$set": {**new, "updated_at": _now()}}, upsert=True)
+
+    def flat(p):
+        return {**{k: v for k, v in p.items() if k != "types"}, **{f"{ACCOUNT_TYPES[t]} {k}": v for t, row in p["types"].items() for k, v in row.items()}}
+    a, b = flat(before), flat(new)
+    diff = [k for k in b if a.get(k) != b[k]]
+    await audit(_actor(request), "classified_pricing", "main", "update", before={k: a.get(k) for k in diff}, after={k: b[k] for k in diff},
+                note="Classified ad pricing")
+    return await _pricing_view()
+
+
 class AllowanceIn(BaseModel):
     email: str
     extra: int = Field(ge=0, le=20)
@@ -797,6 +931,10 @@ async def reject(cid: str, body: ReasonIn, request: Request):
         raise HTTPException(400, "Choose a reason from the list")
     await db.classifieds.update_one({"id": cid}, {"$set": {"status": "rejected", "reject_reason": body.reason, "reject_note": body.note.strip(),
                                                            "reviewed_at": _now(), "reviewed_by": _actor(request)}})
+    # A rejected ad gives its free place back
+    last = await db.classified_usage.find({"listing_id": cid}).sort("at", -1).to_list(1)
+    if last and not c.get("extra"):
+        await db.classified_usage.delete_one({"id": last[0]["id"]})
     await audit(_actor(request), "classified", cid, "reject", note=f"{c['title']}: {body.reason}. {body.note}".strip())
     return {"ok": True}
 

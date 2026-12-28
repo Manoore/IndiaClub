@@ -214,6 +214,7 @@ export const ProgramsAdmin = () => (
       { key: "name", label: "Name" },
       { key: "slug", label: "Slug" },
       { key: "impact", label: "Impact" },
+      { key: "published", label: "On site", render: (r) => r.published === false ? "Hidden" : "✓" },
     ]}
     fields={[
       { key: "name", label: "Name", type: "text", required: true },
@@ -223,6 +224,7 @@ export const ProgramsAdmin = () => (
       { key: "intro", label: "Intro Paragraph", type: "textarea", rows: 3 },
       { key: "initiatives", label: "Initiatives", type: "array-of-objects", schema: ["name", "desc"] },
       { key: "impact", label: "Impact Statement", type: "text" },
+      { key: "published", label: "Published", type: "checkbox", default: true, hint: "The whole section is switched on or off in Site Content > Pages." },
       { key: "order", label: "Order", type: "number", default: 100 },
     ]} />
 );
@@ -330,6 +332,7 @@ export const ContactInboxAdmin = () => (
       { key: "email", label: "Email" },
       { key: "subject", label: "Subject" },
       { key: "message", label: "Message", render: (r) => <span className="line-clamp-2 max-w-md">{r.message}</span> },
+      { key: "emailed", label: "Emailed", render: (r) => r.emailed ? "✓" : r.emailed === false ? <span className="text-rose-700">Not delivered</span> : "—" },
       { key: "created_at", label: "Date", render: (r) => r.created_at ? new Date(r.created_at).toLocaleDateString() : "" },
     ]} fields={[]} />
 );

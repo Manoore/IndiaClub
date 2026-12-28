@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, Flag, ImagePlus, Loader2, Plus } from "lucide-react";
 import { apiClient, absoluteUrl } from "../api/client";
+import ClassifiedPricing from "./ClassifiedPricing";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import { useToast } from "../hooks/use-toast";
 import StripeActions from "./StripeActions";
@@ -265,7 +266,7 @@ export default function ClassifiedsAdmin() {
 
   const editor = can("content");
   const tabs = [["review", `Review queue (${groups.review.length})`], ["live", `Live (${groups.live.length})`], ["reported", `Reported (${groups.reported.length})`], ["other", `Closed and other (${groups.other.length})`],
-    ...(editor ? [["categories", "Categories"], ["allowances", "Extra listings"]] : [])];
+    ...(editor ? [["categories", "Categories"], ["pricing", "Pricing"], ["allowances", "Extra listings"]] : [])];
   const words = q.toLowerCase().trim();
   const rows = (groups[tab] || []).filter((c) => !words || `${c.title} ${c.description || ""} ${c.contact || ""} ${c.owner?.name || ""} ${c.owner?.email || ""}`.toLowerCase().includes(words));
   const empty = { review: "Nothing is waiting for review.", live: "No live listings yet.", reported: "No reported listings.", other: "Nothing here." };
@@ -279,7 +280,7 @@ export default function ClassifiedsAdmin() {
       <div className="flex gap-1.5 overflow-x-auto pb-2 mb-4" role="tablist">
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`shrink-0 px-3.5 py-2 rounded-md text-sm font-medium ${tab === k ? "bg-[#8B1A1A] text-white" : "bg-white border border-stone-200 text-stone-700"}`} data-testid={`cls-tab-${k}`}>{l}</button>)}
       </div>
-      {tab === "categories" ? <Categories data={data} act={act} /> : tab === "allowances" ? <Allowances /> : (
+      {tab === "categories" ? <Categories data={data} act={act} /> : tab === "pricing" ? <ClassifiedPricing /> : tab === "allowances" ? <Allowances /> : (
         <>
           {(groups[tab].length > 5 || q) && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, member or contact" aria-label="Search" className={`${inp} max-w-sm mb-4`} />}
           {rows.length ? <ul className="space-y-3">{rows.map((c) => <Item key={c.id} c={c} data={data} act={act} can={can} open={(kind, x) => setDialog({ kind, c: x })} />)}</ul>

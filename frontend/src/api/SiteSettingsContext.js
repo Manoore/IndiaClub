@@ -35,6 +35,8 @@ const DEFAULTS = {
   footer_tagline: "Celebrating Indian heritage, culture, and community since 1967.",
   footer_copyright: "© 2026 India Club of Greater Dayton. All rights reserved.",
   honorary_contact_email: "president@indiaclubdayton.org",
+  // Off until the server says otherwise, so a page that is switched off never flashes up
+  hidden_pages: ["/programs", "/about/tax-returns", "/membership/honorary"],
 };
 
 const SiteSettingsContext = createContext({ settings: DEFAULTS, loading: true });

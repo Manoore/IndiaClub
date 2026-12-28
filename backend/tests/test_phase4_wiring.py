@@ -11,6 +11,7 @@ Covers:
 import os
 import uuid
 import requests
+from conftest import free_account_headers
 import pytest
 
 def _load_backend_url():
@@ -70,7 +71,7 @@ class TestPublicReads:
         for d in data:
             assert "amount" in d and "year" in d
 
-    def test_programs_list_has_4(self):
+    def test_programs_list_has_4(self, programs_published):
         r = requests.get(f"{API}/programs")
         assert r.status_code == 200
         data = r.json()
@@ -80,7 +81,7 @@ class TestPublicReads:
         assert {"charity", "education", "community-service"} <= slugs or len(slugs) >= 4
 
     @pytest.mark.parametrize("slug", ["charity", "education", "community-service"])
-    def test_program_detail_has_intro_initiatives_impact(self, slug):
+    def test_program_detail_has_intro_initiatives_impact(self, slug, programs_published):
         r = requests.get(f"{API}/programs/{slug}")
         assert r.status_code == 200, f"{slug}: {r.text}"
         p = r.json()
@@ -140,8 +141,8 @@ class TestNoMongoIdLeak:
     @pytest.mark.parametrize("endpoint", [
         "/gallery", "/sponsors", "/donors", "/classifieds", "/programs",
     ])
-    def test_no_id_in_lists(self, endpoint):
-        r = requests.get(f"{API}{endpoint}")
+    def test_no_id_in_lists(self, endpoint, programs_published):
+        r = requests.get(f"{API}{endpoint}", headers=free_account_headers() if endpoint == "/classifieds" else None)
         assert r.status_code == 200
         for item in r.json():
             assert "_id" not in item, f"_id leaked in {endpoint}"

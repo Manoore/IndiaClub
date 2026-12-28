@@ -4,12 +4,14 @@ import PageHeader from "../components/PageHeader";
 import { Award, FileText, Heart, Scroll, Trophy, Users, Building, Phone, Mail, MapPin } from "lucide-react";
 import Mandala from "../components/Mandala";
 import { useSiteSettings } from "../api/SiteSettingsContext";
+import { isHidden } from "../components/PageGuard";
 import { apiClient, absoluteUrl } from "../api/client";
 import Honeypot, { HONEYPOT_FIELD } from "../components/Honeypot";
 
 const AboutHub = () => {
+  const { hidden_pages: off } = useSiteSettings();
   const cards = [
-    { to: "/about/mission", icon: Heart, title: "Our Mission", text: "Serving cultural, charity, educational & welfare needs since 1967." },
+    { to: "/about/mission", icon: Heart, title: "Our Mission", text: "Serving cultural, community, educational & welfare needs since 1967." },
     { to: "/about/constitution", icon: Scroll, title: "Constitution & Bylaws", text: "The charter that guides our member-run organization." },
     { to: "/about/nonprofit", icon: FileText, title: "Nonprofit Determination", text: "501(c)(3) status and IRS determination affirmation." },
     { to: "/about/tax-returns", icon: Building, title: "Tax Returns", text: "Publicly available 990 filings and financial statements." },
@@ -21,7 +23,7 @@ const AboutHub = () => {
   return (
     <section className="py-20 bg-cream">
       <div className="max-w-7xl mx-auto px-6 grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {cards.map((c) => {
+        {cards.filter((c) => !isHidden(c.to, off)).map((c) => {
           const Icon = c.icon;
           return (
             <Link key={c.to} to={c.to} className="card-hover p-7 bg-white rounded-2xl border border-stone-200 block group">
@@ -71,7 +73,7 @@ const Mission = () => {
       <div className="grid md:grid-cols-2 gap-5">
         {[
           { t: "Cultural", d: "Preserve & celebrate Indian heritage through festivals, dance, music and arts." },
-          { t: "Charity", d: "Support community welfare via fundraising drives, food drives & disaster relief." },
+          { t: "Community", d: "Strengthen our community through volunteerism, charitable initiatives, fundraising and meaningful partnerships." },
           { t: "Educational", d: "Heritage classes, scholarships and mentorship for our youth." },
           { t: "Welfare", d: "Connect, support and serve the well-being of Asian Indians in Greater Dayton." },
         ].map((p) => (
@@ -170,16 +172,7 @@ const Nonprofit = () => (
         </div>
       </div>
 
-      <div className="bg-white border-2 border-dashed border-amber-200 rounded-2xl p-10 text-center">
-        <FileText className="w-12 h-12 text-[#E07A1F] mx-auto mb-4" />
-        <h3 className="font-display text-2xl text-[#8B1A1A] mb-2">IRS Determination Letter</h3>
-        <p className="text-stone-600 mb-5 max-w-md mx-auto">Two-page IRS letter confirming ICGD's tax-exempt status under section 501(c)(3) of the Internal Revenue Code.</p>
-        <div className="flex flex-wrap gap-3 justify-center">
-          <a href="#" className="px-5 py-2.5 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm font-medium transition">View Page 1</a>
-          <a href="#" className="px-5 py-2.5 border-2 border-[#8B1A1A] text-[#8B1A1A] hover:bg-[#8B1A1A] hover:text-amber-50 rounded-md text-sm font-medium transition">View Page 2</a>
-        </div>
-        <p className="text-xs text-stone-400 mt-4 italic">Contributions to ICGD are tax-deductible to the fullest extent allowed by law.</p>
-      </div>
+      <p className="text-center text-stone-700" data-testid="tax-deductible">Contributions to ICGD are tax-deductible to the fullest extent allowed by law.</p>
     </div>
   </section>
 );
@@ -404,31 +397,30 @@ const Contact = () => {
 
 const ContactForm = () => {
   const [data, setData] = React.useState({ name: "", email: "", subject: "", message: "" });
-  const [sent, setSent] = React.useState(false);
+  const [state, setState] = React.useState({}); // {busy} | {sent} | {error}
   const [hp, setHp] = React.useState("");
   const submit = async (e) => {
     e.preventDefault();
+    if (!data.name.trim() || !data.message.trim()) { setState({ error: `Please add your ${data.name.trim() ? "message" : "name"}.` }); return; }
+    setState({ busy: true });
     try {
       await apiClient.post("/contact", { ...data, [HONEYPOT_FIELD]: hp });
-    } catch {
-      // fallback to localStorage if API fails
-      const inbox = JSON.parse(localStorage.getItem("icgd_inbox") || "[]");
-      inbox.push({ ...data, date: new Date().toISOString() });
-      localStorage.setItem("icgd_inbox", JSON.stringify(inbox));
+      setState({ sent: true });
+      setData({ name: "", email: "", subject: "", message: "" });
+    } catch (err) { // what they typed stays in the form
+      setState({ error: err.response?.data?.detail || "We couldn't reach the server, so your message wasn't sent. Please try again, or email contact@indiaclubdayton.org." });
     }
-    setSent(true);
-    setData({ name: "", email: "", subject: "", message: "" });
-    setTimeout(() => setSent(false), 4000);
   };
   return (
     <form onSubmit={submit} className="relative bg-white p-7 rounded-2xl border border-amber-100 space-y-4">
       <Honeypot value={hp} onChange={setHp} />
-      <input required value={data.name} onChange={(e) => setData({ ...data, name: e.target.value })} placeholder="Your name" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
-      <input required type="email" value={data.email} onChange={(e) => setData({ ...data, email: e.target.value })} placeholder="Email address" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
-      <input value={data.subject} onChange={(e) => setData({ ...data, subject: e.target.value })} placeholder="Subject" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
-      <textarea required rows={5} value={data.message} onChange={(e) => setData({ ...data, message: e.target.value })} placeholder="Your message" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
-      <button type="submit" className="w-full py-3.5 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md font-medium transition">Send Message</button>
-      {sent && <div className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md p-3">Message sent! We'll be in touch shortly.</div>}
+      <input required maxLength={100} aria-label="Your name" autoComplete="name" value={data.name} onChange={(e) => setData({ ...data, name: e.target.value })} placeholder="Your name" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+      <input required type="email" aria-label="Email address" autoComplete="email" value={data.email} onChange={(e) => setData({ ...data, email: e.target.value })} placeholder="Email address" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+      <input maxLength={150} aria-label="Subject" value={data.subject} onChange={(e) => setData({ ...data, subject: e.target.value })} placeholder="Subject" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+      <textarea required maxLength={5000} aria-label="Your message" rows={5} value={data.message} onChange={(e) => setData({ ...data, message: e.target.value })} placeholder="Your message" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
+      <button type="submit" disabled={state.busy} className="w-full py-3.5 bg-[#8B1A1A] hover:bg-[#6f1414] disabled:opacity-60 text-amber-50 rounded-md font-medium transition" data-testid="contact-send">{state.busy ? "Sending…" : "Send Message"}</button>
+      {state.sent && <div role="status" className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md p-3" data-testid="contact-sent">Message sent! We'll be in touch shortly.</div>}
+      {state.error && <div role="alert" className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="contact-error">{state.error}</div>}
     </form>
   );
 };

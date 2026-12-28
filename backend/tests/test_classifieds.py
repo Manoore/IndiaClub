@@ -49,8 +49,18 @@ def mine(h):
     return requests.get(f"{API}/members/me/classifieds", headers=h).json()
 
 
+_viewer = {}
+
+
+def viewer():
+    """A free account, enough to browse."""
+    if not _viewer:
+        _viewer.update(member()[0])
+    return _viewer
+
+
 def public_ids():
-    return [c["id"] for c in requests.get(f"{API}/classifieds").json()]
+    return [c["id"] for c in requests.get(f"{API}/classifieds", headers=viewer()).json()]
 
 
 def approve(admin_h, cid):
@@ -76,12 +86,14 @@ def test_samples_hidden_but_kept(admin_h):
     assert len([c for c in rows if c["id"].startswith("cls-") and c["status"] == "closed"]) == 6
 
 
-def test_only_paid_members_post():
+def test_free_accounts_pay_to_post():
     assert requests.post(f"{API}/members/me/classifieds", json=BASE).status_code == 401
     assert requests.post(f"{API}/classifieds", json=BASE).status_code == 405
     h, _ = member()
-    assert post(h).status_code == 403
-    assert mine(h)["can_post"] is False
+    assert post(h).status_code == 400  # no free ad, so months must be chosen
+    me = mine(h)
+    assert me["can_post"] is True and me["allowance"]["total"] == 0 and me["prices"]["rich"] is None
+    assert post(h, format="rich", description="x", extra_months=1).status_code == 403
 
 
 def test_review_contact_and_allowance(admin_h):
@@ -93,8 +105,8 @@ def test_review_contact_and_allowance(admin_h):
     assert mine(h)["allowance"] == {"total": 1, "used": 1}
     assert post(h, title="Second").status_code == 400  # allowance used
     approve(admin_h, cid)
-    c = next(x for x in requests.get(f"{API}/classifieds").json() if x["id"] == cid)
-    detail = requests.get(f"{API}/classifieds/{cid}").json()
+    c = next(x for x in requests.get(f"{API}/classifieds", headers=viewer()).json() if x["id"] == cid)
+    detail = requests.get(f"{API}/classifieds/{cid}", headers=viewer()).json()
     assert "seller@example.com" not in str(c) + str(detail) and "member_id" not in c and c["verified"]
     assert requests.post(f"{API}/classifieds/{cid}/contact").status_code == 401
     free, _ = member()
@@ -134,7 +146,7 @@ def test_business_rich_listing(admin_h):
     other, _ = member("business")
     assert post(other, format="rich", description="ok", image_url=up.json()["url"]).status_code == 400  # someone else's photo
     cid = live(admin_h, h, format="rich", description="Line 1\nLine 2", image_url=up.json()["url"], website="www.example.com", member_offer="10% off")
-    c = requests.get(f"{API}/classifieds/{cid}").json()
+    c = requests.get(f"{API}/classifieds/{cid}", headers=viewer()).json()
     assert c["poster"] == "business" and c["description"] == "Line 1\nLine 2" and c["website"].startswith("https://") and c["thumb_url"]
     assert requests.get(f"{BASE_URL}{c['thumb_url']}").headers["content-type"] == "image/jpeg"
 
@@ -177,7 +189,7 @@ def test_club_notice_and_categories(admin_h):
         "format": "rich", "title": "Volunteers needed", "category": "services", "location": "Dayton", "description": "Help at Diwali",
         "website": "https://example.com", "cta_label": "Sign up to help"})
     assert r.status_code == 200, r.text
-    c = requests.get(f"{API}/classifieds/{r.json()['id']}").json()
+    c = requests.get(f"{API}/classifieds/{r.json()['id']}", headers=viewer()).json()
     assert c["poster"] == "club" and c["cta_label"] == "Sign up to help"
     assert requests.delete(f"{API}/admin/classifieds/{c['id']}", headers=admin_h).status_code == 200
     k = requests.post(f"{API}/admin/classifieds/categories", headers=admin_h, json={"name": "Pets", "icon": "PawPrint"}).json()
@@ -257,7 +269,7 @@ def test_business_extra_price_and_refund(admin_h):
     pay(r["order"], h)
     cid = r["listing"]["id"]
     approve(admin_h, cid)
-    assert next(c for c in requests.get(f"{API}/classifieds").json() if c["id"] == cid)["featured"]
+    assert next(c for c in requests.get(f"{API}/classifieds", headers=viewer()).json() if c["id"] == cid)["featured"]
     x = requests.post(f"{API}/admin/payments/refund", headers=admin_h, json={"kind": "classified", "ref": r["order"]["id"], "reason": "test refund"})
     assert x.status_code == 200, x.text
     assert cid not in public_ids()

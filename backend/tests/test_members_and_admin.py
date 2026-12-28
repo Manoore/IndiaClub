@@ -275,7 +275,7 @@ def test_admin_stats_includes_member_fields(s, admin_headers):
 # --------- Existing public endpoints smoke ---------
 @pytest.mark.parametrize("path", [
     "/events", "/news", "/exec-team", "/gallery", "/sponsors",
-    "/membership-plans", "/programs", "/past-presidents", "/awardees",
+    "/membership-plans", "/past-presidents", "/awardees",
 ])
 def test_public_lists(s, path):
     r = s.get(f"{API}{path}", timeout=30)

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Menu, X, ChevronDown, Phone, Mail, LogIn, LogOut, User, Heart } from "lucide-react";
-import { NAV } from "../data/mock";
+import { useNav } from "./PageGuard";
 import { Button } from "./ui/button";
 import { useMemberAuth } from "../api/MemberAuthContext";
 import useMembershipCta from "./useMembershipCta";
@@ -14,6 +14,7 @@ export default function Navbar() {
   const { isAuthed, member, logout } = useMemberAuth();
   const navigate = useNavigate();
   const cta = useMembershipCta("Join Us");
+  const nav = useNav();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -65,7 +66,7 @@ export default function Navbar() {
 
             {/* Desktop nav */}
             <ul className="hidden lg:flex items-center gap-1">
-              {NAV.map((item) => (
+              {nav.map((item) => (
                 <li key={item.label} className="relative group">
                   <Link to={item.to} className="flex items-center gap-1 px-3 py-2 rounded-md text-stone-800 hover:text-[#8B1A1A] font-medium text-sm transition-colors">
                     {item.label}
@@ -135,7 +136,7 @@ export default function Navbar() {
                   </Link>
                 )}
               </li>
-              {NAV.map((item) => (
+              {nav.map((item) => (
                 <li key={item.label}>
                   <div className="flex items-center justify-between">
                     <Link to={item.to} className="py-2 font-medium text-stone-800">{item.label}</Link>

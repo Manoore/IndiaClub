@@ -137,9 +137,10 @@ class ContactMessage(BaseModel):
     id: str = Field(default_factory=gen_id)
     name: str
     email: EmailStr
-    subject: Optional[str] = None
-    message: str
+    subject: Optional[str] = Field(default=None, max_length=150)
+    message: str = Field(max_length=5000)
     read: bool = False
+    emailed: Optional[bool] = None  # whether it reached the club's mailbox
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -233,6 +234,7 @@ class Program(BaseModel):
     intro: Optional[str] = None
     initiatives: List[ProgramInitiative] = []
     impact: Optional[str] = None
+    published: bool = True
     order: int = 100
 
 
