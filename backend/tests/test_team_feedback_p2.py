@@ -278,6 +278,12 @@ def test_sponsor_order_within_tier(admin_h):  # noqa: F811
             requests.delete(f"{API}/admin/sponsors/{i}", headers=admin_h, timeout=20)
 
 
+def test_dashboard_counts_ticket_orders(admin_h):  # noqa: F811
+    s, orders = get("admin/stats", admin_h), get("admin/ticket-orders", admin_h)
+    assert s["tickets_sold"] == sum(len(o["tickets"]) for o in orders if o["payment_status"] == "paid")
+    assert s["ticket_orders"] >= len(orders)
+
+
 def test_old_site_records_are_for_webmasters(admin_h):  # noqa: F811
     d = get("admin/old-site", admin_h)
     assert all(k["kept"] == k["current"] == sum(o["count"] for o in k["outcomes"]) for k in d["kinds"])

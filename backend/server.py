@@ -1148,7 +1148,10 @@ async def reject_membership_app(id: str):
 # Dashboard stats
 @admin.get("/stats")
 async def stats():
+    sold = await db.ticket_orders.aggregate([{"$match": {"payment_status": "paid"}}, {"$unwind": "$tickets"}, {"$count": "n"}]).to_list(1)
     return {
+        "ticket_orders": await db.ticket_orders.count_documents({}),
+        "tickets_sold": sold[0]["n"] if sold else 0,
         "members": await db.members.count_documents({}),
         "members_active": await db.members.count_documents({"membership.status": "active"}),
         "members_pending": await db.members.count_documents({"membership.status": "pending"}),
