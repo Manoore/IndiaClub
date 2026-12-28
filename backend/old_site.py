@@ -19,9 +19,12 @@ KINDS = {
     "articles": "Website Articles", "newsletter": "Newsletter Subscribers", "ads": "Classified Ads",
     "photos": "Photo Gallery Images", "gallery_files": "Event Gallery Files",
 }
-# Where each kind lives on the new site. Website articles and event gallery files have no list of their own here.
+# Where each kind lives on the new site. Website articles have no list of their own here.
 LIVE = {"users": "members", "subscriptions": "membership_history", "events": "events", "registrations": "ticket_orders", "sponsors": "sponsors",
-        "donations": "donations", "newsletter": "subscribers", "ads": "classifieds", "photos": "gallery"}
+        "donations": "donations", "newsletter": "subscribers", "ads": "classifieds", "photos": "gallery", "gallery_files": "gallery"}
+# Both kinds of old photo are in one gallery
+EVENT_FILE = {"legacy_source": {"$regex": "^eventgallery_file#"}}
+ONLY = {"photos": {"$nor": [EVENT_FILE]}, "gallery_files": EVENT_FILE}
 PAGE = 50
 
 
@@ -46,7 +49,7 @@ async def summary():
         used = sum(x["count"] for x in o if x["used"])
         # A booking is one order here, so the people on it aren't orders of their own
         counted = sum(x["count"] for x in o if x["label"] == "Order on the new site") if k == "registrations" else used
-        now = await db[LIVE[k]].count_documents({}) if k in LIVE else await _tickets({}) if k == "tickets" else None
+        now = await db[LIVE[k]].count_documents(ONLY.get(k, {})) if k in LIVE else await _tickets({}) if k == "tickets" else None
         added = await _tickets({"legacy_source": {"$exists": False}}) if k == "tickets" else now - counted if now is not None else 0
         kinds.append({"kind": k, "label": label, "previous": meta["previous"].get(k), "current": meta["current"].get(k),
                       "kept": sum(x["count"] for x in o), "used": used, "outcomes": o,

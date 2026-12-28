@@ -131,7 +131,8 @@ def build(d: dict, live: dict) -> list:
         used = f"phocagallery#{p['id']}" in src
         add("photos", p["id"], clean(p["title"]), HERE if used else "Not on the new site", used, p["date"], album=cats.get(p["catid"]), file=p["filename"])
     for f in d["eventgallery_file"]:
-        add("gallery_files", f["id"], f["file"], "Same file name as a gallery photo" if f["file"].lower() in names else "Not in the new gallery", False,
+        used = f"eventgallery_file#{f['id']}" in src
+        add("gallery_files", f["id"], f["file"], HERE if used else "Same file name as a gallery photo" if f["file"].lower() in names else "Not in the new gallery", used,
             f["created"], folder=f["folder"])
     return out
 
