@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Loader2, Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import { apiClient } from "../api/client";
 import { errorText } from "./PageEditor";
+import OldSiteTable, { num } from "./OldSiteTable";
 
-const num = (n) => (n ?? 0).toLocaleString();
 const day = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString() : "");
 const box = "px-3 py-2 border border-stone-300 rounded-md text-sm bg-white outline-none focus:border-[#8B1A1A]";
-const th = "px-4 py-3 font-medium";
 
 function Records({ kind }) {
   const [q, setQ] = useState("");
@@ -72,7 +71,7 @@ function Records({ kind }) {
 export default function OldSiteAdmin() {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("kind"));
   useEffect(() => { apiClient.get("/admin/old-site").then((r) => setD(r.data)).catch((e) => setError(errorText(e, "Couldn't load this page."))); }, []);
   if (!d) return error ? <p role="alert" className="text-red-700">{error}</p> : <Loader2 className="w-6 h-6 animate-spin text-[#8B1A1A]" />;
   const kind = d.kinds.find((k) => k.kind === open);
@@ -81,23 +80,8 @@ export default function OldSiteAdmin() {
       <h1 className="font-display text-2xl sm:text-3xl text-stone-900">Old Site Records</h1>
       {!d.kinds.length ? <p className="mt-2 text-stone-600">No old records have been loaded yet.</p> : (
         <>
-          <p className="mt-1 text-sm text-stone-600 max-w-3xl">Every row from the old website, kept for reference. “In use” is what members and admins work with on the new site. The rest is here only, so unpaid bookings and repeated rows don't count in sales or check-in. One Event Tickets row can hold several tickets. Latest export: {d.export}.</p>
-          <div className="mt-5 bg-white border border-stone-200 rounded-xl overflow-x-auto">
-            <table className="w-full text-sm" data-testid="old-counts">
-              <thead><tr className="text-stone-600 border-b border-stone-200"><th className={`${th} text-left`}>Data</th><th className={`${th} text-right`}>Previous export</th><th className={`${th} text-right`}>Latest export</th><th className={`${th} text-right`}>Kept here</th><th className={`${th} text-right`}>In use</th></tr></thead>
-              <tbody>
-                {d.kinds.map((k) => (
-                  <tr key={k.kind} className={`border-b border-stone-100 last:border-0 ${open === k.kind ? "bg-amber-50" : ""}`}>
-                    <td className="px-4 py-3"><button type="button" onClick={() => setOpen(k.kind)} className="font-medium text-[#8B1A1A] underline-offset-2 hover:underline text-left" data-testid={`old-${k.kind}`}>{k.label}</button></td>
-                    <td className="px-4 py-3 text-right tabular-nums">{num(k.previous)}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{num(k.current)}</td>
-                    <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">{num(k.kept)}{k.kept === k.current ? <CheckCircle2 className="inline w-4 h-4 ml-1.5 text-green-700" aria-label="Matches" /> : <span className="ml-1.5 text-red-700">differs</span>}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{num(k.used)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <p className="mt-1 text-sm text-stone-600 max-w-3xl">Every row from the old website, kept for reference. Unpaid bookings, repeated rows and blocked accounts stay here only, so they don't count in sales or check-in. Latest export: {d.export}.</p>
+          <div className="mt-5"><OldSiteTable previous kinds={d.kinds} open={open} name={(k) => <button type="button" onClick={() => setOpen(k.kind)} className="font-medium text-[#8B1A1A] underline-offset-2 hover:underline text-left" data-testid={`old-${k.kind}`}>{k.label}</button>} /></div>
           {kind ? <Records key={kind.kind} kind={kind} /> : <p className="mt-4 text-sm text-stone-600">Choose a row to see its records and why some aren't in use.</p>}
         </>
       )}

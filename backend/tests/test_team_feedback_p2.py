@@ -287,6 +287,7 @@ def test_dashboard_counts_ticket_orders(admin_h):  # noqa: F811
 def test_old_site_records_are_for_webmasters(admin_h):  # noqa: F811
     d = get("admin/old-site", admin_h)
     assert all(k["kept"] == k["current"] == sum(o["count"] for o in k["outcomes"]) for k in d["kinds"])
+    assert all(k["now"] == k["kept"] - k["not_counted"] + k["added"] for k in d["kinds"] if k["now"] is not None and k["kind"] != "tickets")
     get("admin/old-site/tickets", admin_h)
     get("admin/old-site/passwords", admin_h, 404)
     for path in ("admin/old-site", "admin/old-site/users"):

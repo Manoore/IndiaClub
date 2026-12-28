@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { useAdminAuth } from "../api/AdminAuthContext";
+import OldSiteTable from "./OldSiteTable";
 import { Users, Inbox, DollarSign, Calendar, ClipboardList, Building2, Newspaper, Image, Tag, Ticket, Award, Handshake, Store } from "lucide-react";
 
 // Each card opens the screen behind the number (filtered where the screen supports it)
@@ -29,6 +30,9 @@ export default function Dashboard() {
   const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(true);
   const { can } = useAdminAuth();
+  const webmaster = can("users");
+  const [old, setOld] = useState(null);
+  useEffect(() => { if (webmaster) apiClient.get("/admin/old-site").then((r) => setOld(r.data)).catch(() => {}); }, [webmaster]);
   useEffect(() => {
     apiClient.get("/admin/stats").then((r) => { setStats(r.data); setLoading(false); }).catch(() => setLoading(false));
   }, []);
@@ -52,6 +56,13 @@ export default function Dashboard() {
           );
         })}
       </div>
+
+      {old?.kinds.length > 0 && (
+        <section className="mt-10" data-testid="dash-old-site">
+          <h2 className="font-display text-2xl text-stone-900 mb-3">Old site and new site totals</h2>
+          <OldSiteTable kinds={old.kinds} name={(k) => <Link to={`/admin/old-site?kind=${k.kind}`} className="font-medium text-[#8B1A1A] underline-offset-2 hover:underline">{k.label}</Link>} />
+        </section>
+      )}
 
       <div className="mt-10 grid lg:grid-cols-2 gap-5">
         <div className="p-6 bg-gradient-to-br from-[#8B1A1A] to-[#6f1414] text-amber-50 rounded-2xl">
