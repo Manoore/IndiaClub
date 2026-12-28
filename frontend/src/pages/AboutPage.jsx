@@ -388,7 +388,7 @@ const ContactForm = () => {
       <input maxLength={150} aria-label="Subject" value={data.subject} onChange={(e) => setData({ ...data, subject: e.target.value })} placeholder="Subject" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
       <textarea required maxLength={5000} aria-label="Your message" rows={5} value={data.message} onChange={(e) => setData({ ...data, message: e.target.value })} placeholder="Your message" className="w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]" />
       <button type="submit" disabled={state.busy} className="w-full py-3.5 bg-[#8B1A1A] hover:bg-[#6f1414] disabled:opacity-60 text-amber-50 rounded-md font-medium transition" data-testid="contact-send">{state.busy ? "Sending…" : "Send Message"}</button>
-      {state.sent && <div role="status" className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md p-3" data-testid="contact-sent">Message sent! We'll be in touch shortly.</div>}
+      {state.sent && <div role="status" className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md p-3" data-testid="contact-sent">Thank you. We have your message and will be in touch soon.</div>}
       {state.error && <div role="alert" className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="contact-error">{state.error}</div>}
     </form>
   );

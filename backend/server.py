@@ -59,7 +59,7 @@ from sponsorships import (
 from reports import router as reports_router
 from community import public_router as community_public_router, admin_router as community_admin_router, ensure_slugs
 from magazine import public_router as magazine_router, ensure_magazine_slugs
-from emailer import message, send_email
+from emailer import email_ready, message, send_email
 from site_pages import (PROGRAMS, TAX_RETURNS, apply_december_feedback, apply_december_highlights, file_is_restricted, hidden_paths, require_published,
                         router as site_pages_router, without_hidden_links)
 from page_content import public_router as pages_router, admin_router as page_admin_router, event_menu
@@ -575,7 +575,8 @@ async def subscribe(body: Subscriber):
 
 @api.post("/contact", dependencies=[Depends(spam_guard)])
 async def contact(body: ContactMessage):
-    """Kept in Admin > Contact Messages and emailed to the club. Success is only reported once the email was accepted."""
+    """Kept in Admin > Contact Messages and emailed to the club once an email service is set up.
+    Until then Admin is where the club reads it, so being saved there counts as received."""
     name, subject = " ".join(body.name.split())[:100], " ".join((body.subject or "").split())
     text = body.message.strip()
     if not name or not text:
@@ -583,6 +584,8 @@ async def contact(body: ContactMessage):
     d = {**body.model_dump(), "id": gen_id(), "name": name, "subject": subject, "message": text, "read": False,
          "emailed": False, "created_at": datetime.utcnow()}
     await db.contact_messages.insert_one(dict(d))
+    if not email_ready():
+        return {"ok": True, "id": d["id"]}
     s = await db.site_settings.find_one({"id": "main"}) or {}
     to = (s.get("contact_email") or "contact@indiaclubdayton.org").strip()
     html, plain = message("New message from the website", [f"From: {name} ({body.email})", f"Subject: {subject or 'none'}",

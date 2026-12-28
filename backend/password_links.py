@@ -22,6 +22,7 @@ from models import gen_id
 from spam import clear_login_failures, spam_guard
 
 RESET_HOURS, INVITE_DAYS = 1, 7
+SHARED_HOURS = 24  # a member link the Webmaster passes on by hand
 MAX_LINKS_PER_HOUR = 3  # per account, for requests from the public form
 MIN_PASSWORD = 8
 
@@ -45,14 +46,14 @@ async def cancel_links(kind: str, user_id: str):
     await db.password_links.update_many({"kind": kind, "user_id": user_id, "used_at": None}, {"$set": {"used_at": datetime.utcnow()}})
 
 
-async def make_link(kind: str, user: dict, purpose: str) -> str:
+async def make_link(kind: str, user: dict, purpose: str, hours: int = RESET_HOURS) -> str:
     await cancel_links(kind, user["id"])
     token, now = secrets.token_urlsafe(32), datetime.utcnow()
     await db.password_links.delete_many({"expires_at": {"$lt": now - timedelta(days=1)}})
     await db.password_links.insert_one({
         "id": gen_id(), "token_hash": _hash(token), "kind": kind, "user_id": user["id"], "purpose": purpose,
         "created_at": now, "used_at": None,
-        "expires_at": now + (timedelta(days=INVITE_DAYS) if purpose == "invite" else timedelta(hours=RESET_HOURS)),
+        "expires_at": now + (timedelta(days=INVITE_DAYS) if purpose == "invite" else timedelta(hours=hours)),
     })
     # After the # so the secret never reaches server logs or analytics
     return f"{_site()}/set-password#{token}"
@@ -167,6 +168,21 @@ async def send_user_link(uid: str, request: Request):
     if u.get("disabled"):
         raise HTTPException(400, "This login is disabled. Turn it on first.")
     return await send_admin_link(u, request.state.admin_user["username"])
+
+
+@admin_router.post("/users/member-link/{mid}")
+async def send_member_link(mid: str, request: Request):
+    """Helps a member who can't sign in. Emails the link, or gives it to the Webmaster to pass on."""
+    m = await db.members.find_one({"id": mid})
+    if not m:
+        raise HTTPException(404, "Not found")
+    by_hand = not email_ready() or not m.get("email")
+    link = await make_link("member", m, "reset", SHARED_HOURS if by_hand else RESET_HOURS)
+    error = "email isn't set up yet" if by_hand else await _send_link("member", m, "reset", link)
+    await audit(request.state.admin_user["username"], "member", mid, "update",
+                note="Sent the member a password link" + (" (link shared by hand)" if error else ""))
+    return {"sent": not error, "purpose": "reset", "error": error, "link": link if error else None,
+            "expires": f"{SHARED_HOURS} hours" if by_hand else "1 hour"}
 
 
 @admin_router.get("/users/email-status")

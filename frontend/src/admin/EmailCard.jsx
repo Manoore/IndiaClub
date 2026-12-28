@@ -46,7 +46,7 @@ export function ShareLink({ share, onClose }) {
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
       <div role="dialog" aria-modal="true" aria-label="Share this link" className="bg-white rounded-2xl w-full max-w-lg p-6" data-testid="share-link">
         <h2 className="font-display text-2xl text-[#8B1A1A]">Share this link with {share.name}</h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-stone-600">It wasn't emailed: {share.error}. Send it to them privately. It lets them choose their password, works once and expires in {share.purpose === "invite" ? "7 days" : "1 hour"}. It won't be shown again.</p>
+        <p className="mt-2 text-[15px] leading-relaxed text-stone-600">It wasn't emailed: {share.error}. Send it to them privately. It lets them choose their password, works once and expires in {share.expires || (share.purpose === "invite" ? "7 days" : "1 hour")}. It won't be shown again.</p>
         <input id="share-link" readOnly value={share.link} onFocus={(e) => e.target.select()} aria-label="Password link" className="mt-4 w-full px-3 py-2.5 border border-stone-300 rounded-md text-sm bg-stone-50" />
         <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
           <button type="button" onClick={onClose} className="px-5 py-2.5 border border-stone-300 rounded-md text-sm font-medium">Done</button>

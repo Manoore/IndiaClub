@@ -6,6 +6,8 @@ import { CheckCircle2, XCircle, Trash2, Loader2, Search, Download, ArrowUp, Arro
 import { PaymentSelect } from "./PaymentStatus";
 import StripeActions from "./StripeActions";
 import { ask } from "../components/AskDialog";
+import { useAdminAuth } from "../api/AdminAuthContext";
+import { ShareLink } from "./EmailCard";
 
 const STATUS_PILL = {
   none: "bg-stone-100 text-stone-600",
@@ -557,6 +559,29 @@ const UpgradeCharges = ({ member: m, onChanged }) => {
   );
 };
 
+// For a member who forgot their password. Webmasters only, because the link opens the member's account.
+const PasswordHelp = ({ member: m }) => {
+  const { toast } = useToast();
+  const { can } = useAdminAuth();
+  const [share, setShare] = useState(null);
+  if (!can("users")) return null;
+  const name = `${m.first_name || ""} ${m.last_name || ""}`.trim() || m.email;
+  const send = async () => {
+    if (!(await ask({ title: `Make a password link for ${name}?`, text: "They use it to choose a new password. Their current password keeps working until then.", confirm: "Make link" }))) return;
+    try {
+      const r = (await apiClient.post(`/admin/users/member-link/${m.id}`)).data;
+      if (r.sent) toast({ title: "Password link sent", description: `Emailed to ${m.email}.` });
+      else setShare({ ...r, name });
+    } catch (e) { toast({ title: "Couldn't make the link", description: e.response?.data?.detail || e.message }); }
+  };
+  return (
+    <>
+      <button type="button" onClick={send} className="mb-6 px-3 py-1.5 border border-stone-300 hover:border-[#8B1A1A] rounded-md text-sm" data-testid="member-password-link">Forgot password? Make a link</button>
+      <ShareLink share={share} onClose={() => setShare(null)} />
+    </>
+  );
+};
+
 const MemberDetailDrawer = ({ member: m, onClose, onLifetime, onChanged }) => {
   const ms = m.membership?.status || "none";
   const [version, setVersion] = useState(0);
@@ -588,6 +613,8 @@ const MemberDetailDrawer = ({ member: m, onClose, onLifetime, onChanged }) => {
           <Field label="Address" value={[m.address, m.address2].filter(Boolean).join(", ")} />
           <Field label="City / State / ZIP" value={[m.city, m.state, m.zip].filter(Boolean).join(", ")} />
         </div>
+
+        <PasswordHelp member={m} />
 
         <h3 className="font-display text-lg text-[#8B1A1A] mb-3">Membership</h3>
         <div className="bg-stone-50 rounded-lg p-4 grid grid-cols-2 gap-3">

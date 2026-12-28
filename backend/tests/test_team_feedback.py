@@ -141,10 +141,10 @@ def test_contact_reaches_the_club(admin_h):  # noqa: F811
 
 
 @pytest.mark.skipif(os.environ.get("NO_MAIL") != "1", reason="needs a backend without an email service")
-def test_contact_reports_a_failed_delivery(admin_h):  # noqa: F811
+def test_contact_without_email_is_kept_for_the_club(admin_h):  # noqa: F811
     subject = f"Lost {uuid.uuid4().hex[:6]}"
     r = requests.post(f"{API}/contact", json={**MSG, "subject": subject})
-    assert r.status_code == 502 and "couldn't deliver" in r.json()["detail"]
+    assert r.status_code == 200, r.text
     row = next(x for x in requests.get(f"{API}/admin/contact-messages", headers=admin_h).json() if x["subject"] == subject)
     assert row["emailed"] is False  # still readable by the board
 

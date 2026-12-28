@@ -124,11 +124,27 @@ def test_webmaster_can_resend_and_share_by_hand(boss):
     assert dup.status_code == 409
 
 
+def test_webmaster_helps_a_member_sign_in(boss, member):
+    me = requests.get(f"{API}/members/me", headers={"Authorization": f"Bearer {member['token']}"}, timeout=20).json()
+    path = f"/admin/users/member-link/{me['id']}"
+    r = post(path, token=boss).json()
+    if r["sent"]:
+        assert r["link"] is None
+        t = token_in(mails(member["email"])[0])
+    else:
+        t = r["link"].split("#")[1]
+    assert post("/auth/set-password", {"token": t, "password": "brandnew1"}).status_code == 200
+    assert post("/members/login", {"email": member["email"], "password": "brandnew1"}).status_code == 200
+    assert post(path).status_code in (401, 403) and post(path, token=member["token"]).status_code in (401, 403)
+    assert post("/admin/users/member-link/nobody", token=boss).status_code == 404
+
+
 def test_only_webmasters_send_links(boss):
     u = invite(boss)
     post("/auth/set-password", {"token": token_in(mails(u["email"])[0]), "password": "brandnew1"})
     t = post("/admin/login", {"username": u["username"], "password": "brandnew1"}).json()["token"]
     assert post(f"/admin/users/{u['id']}/send-link", token=t).status_code == 403
+    assert post("/admin/users/member-link/anyone", token=t).status_code == 403
     assert post("/admin/users/email-test", {"to": "a@example.com"}, t).status_code == 403
     assert post("/admin/users/email-test", {"to": "boss@example.com"}, boss).json() == {"ok": True}
 

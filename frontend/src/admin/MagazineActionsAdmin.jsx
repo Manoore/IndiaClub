@@ -29,7 +29,7 @@ export function MagazineActionsAdmin() {
   return (
     <form onSubmit={save} className="max-w-3xl" data-testid="magazine-actions-admin">
       <h1 className="font-display text-2xl sm:text-3xl text-stone-900">Magazine Buttons</h1>
-      <p className="text-stone-600 mt-1 mb-6 text-sm">The three buttons at the top of the Vibrant Dayton page. What people send is kept in <Link to="/admin/magazine-submissions" className="text-[#8B1A1A] underline">Magazine Submissions</Link> and emailed to the editorial team.</p>
+      <p className="text-stone-600 mt-1 mb-6 text-sm">The three buttons at the top of the Vibrant Dayton page. What people send is kept in <Link to="/admin/magazine-submissions" className="text-[#8B1A1A] underline">Magazine Submissions</Link>. Once email is set up, it is also emailed to the editorial team.</p>
       <label className="block bg-white border border-stone-200 rounded-xl p-5 text-sm font-medium">Editorial team's email<input type="email" value={d.editorial_email} placeholder={d.club_email} onChange={(e) => setD({ ...d, editorial_email: e.target.value })} className={box} data-testid="editorial-email" /><span className="text-xs font-normal text-stone-500">Empty: {d.club_email}</span></label>
       {d.actions.map((a) => (
         <fieldset key={a.key} className="mt-4 bg-white border border-stone-200 rounded-xl p-5 space-y-3">
