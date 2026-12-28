@@ -3,10 +3,15 @@
 Usage (from backend/, with MONGO_URL and DB_NAME set in your own shell or .env):
     python import_legacy.py path/to/dump.sql            # dry run: reads the target DB, writes nothing, prints a report
     python import_legacy.py path/to/dump.sql --write    # imports, then removes the 14 sample records
+    python import_legacy.py new.sql.gz --since old.sql [--write]   # later run: bring over only what changed since old.sql
 
 Safe to run again: every record carries legacy_source ("<old table>#<old id>") and is skipped if already there.
 Members are matched by email; an existing account keeps its password and profile, and its membership is only
 replaced when the old one ends later.
+
+A later run needs --since, the export used last time. Comparing the two shows what really changed on the old site, so
+work done on the new site is kept: records deleted here stay deleted, unchanged members aren't touched, new orders join
+the events already here, and anything edited on the old site after it was imported is listed to check by hand.
 
 What comes over (decisions agreed 2026-11-10):
   users + osmembership_subscribers -> members (one per email; registered-only users become Free members;
@@ -26,6 +31,7 @@ sponsors/board (already entered).
 import argparse
 import asyncio
 import collections
+import gzip
 import html
 import logging
 import re
@@ -118,7 +124,8 @@ def read_dump(path: str) -> dict:
     """{table: [row dicts]} for the tables the import needs (prefix stripped)."""
     schemas, data = {}, collections.defaultdict(list)
     cur, cols, buf, table = None, [], None, None
-    with open(path, encoding="utf-8", errors="replace") as f:
+    opener = gzip.open if path.lower().endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as f:
         for line in f:
             m = re.match(r"CREATE TABLE `([^`]+)`", line)
             if m:
@@ -511,8 +518,79 @@ SAMPLE_COLLECTIONS = ["events", "members", "family_members", "ticket_orders", "d
                       "businesses", "classifieds", "gallery", "news", "subscribers", "contact_messages"]
 
 
-async def write(db, out: dict, imp: Importer, apply: bool) -> collections.Counter:
+PROFILE = ("first_name", "last_name", "phone", "phone_alt", "address", "address2", "city", "state", "zip", "country", "gender")
+
+
+def _same(a: dict, b: dict, skip=("id", "member_id", "event_id", "updated_at", "sponsor_code", "event_title")) -> bool:
+    """Whether two builds of one old record match, leaving out the ids and codes made fresh on every build."""
+    def strip(x):
+        if isinstance(x, dict):
+            return {k: strip(v) for k, v in x.items() if k not in skip and k not in ("code", "ticket_type_id", "quantity_sold", "created_at")}
+        return [strip(v) for v in x] if isinstance(x, list) else x
+    return strip(a) == strip(b)
+
+
+async def _join_existing_events(db, out: dict, before: dict, stats, apply: bool) -> set:
+    """Point new orders of events that are already here at those events and their ticket types. Returns those events' ids in this build."""
+    here = {}
+    async for e in db.events.find({"$or": [{"legacy_source": {"$exists": True}}, {"legacy_merged_from": {"$exists": True}}]}):
+        here[e.get("legacy_source") or e["legacy_merged_from"]] = e
+    imported = {x["legacy_source"] async for x in db.ticket_orders.find({"legacy_source": {"$exists": True}}, {"legacy_source": 1, "_id": 0})}
+    orders = collections.defaultdict(list)
+    for o in out["ticket_orders"]:
+        orders[o["event_id"]].append(o)
+    known, orphans = set(), set()
+    for e in out["events"]:
+        target = here.get(e["legacy_source"])
+        if not target:
+            if e["legacy_source"] in before.get("events", {}):  # deleted on the new site: its orders have nowhere to go
+                orphans |= {o["id"] for o in orders[e["id"]]}
+            continue
+        known.add(e["id"])
+        by_source = {t["legacy_source"]: t for t in target["ticket_types"] if t.get("legacy_source")}
+        by_name = {t["name"]: t for t in target["ticket_types"]}
+        types = {}
+        for t in e["ticket_types"]:
+            types[t["id"]] = by_source.get(t.get("legacy_source")) or by_name.get(f"{t['name']} (old site)") or by_name.get(t["name"])
+        sold = collections.Counter()
+        for o in orders[e["id"]]:
+            o["event_id"], o["event_title"] = target["id"], target["title"]
+            fresh = o["legacy_source"] not in imported and o["legacy_source"] not in before.get("ticket_orders", {})
+            for line in [*o["items"], *o["tickets"]]:
+                t = types.get(line["ticket_type_id"])
+                if t:
+                    line["ticket_type_id"], line["ticket_type_name"] = t["id"], t["name"]
+            if fresh and o["payment_status"] == "paid":
+                sold.update(x["ticket_type_id"] for x in o["tickets"])
+        for tid, n in sold.items():
+            t = next((t for t in target["ticket_types"] if t["id"] == tid), None)
+            if not t:
+                continue
+            stats["tickets added to events already here"] += n
+            if apply:
+                inc = {"ticket_types.$.quantity_sold": n}
+                if t["name"].endswith("(old site)"):  # stays sold out
+                    inc["ticket_types.$.quantity_total"] = n
+                await db.events.update_one({"id": target["id"], "ticket_types.id": tid}, {"$inc": inc})
+    out["ticket_orders"] = [o for o in out["ticket_orders"] if o["id"] not in orphans]
+    return known
+
+
+async def write(db, out: dict, imp: Importer, apply: bool, prev: dict = None) -> collections.Counter:
+    """prev: what the previous export builds to (see --since)."""
     stats = collections.Counter()
+    before = {c: {x["legacy_source"]: x for x in rows} for c, rows in (prev or {}).items()}
+    prev_members = {m["email"]: m for m in (prev or {}).get("members", [])}
+    prev_ids = {m["id"]: m["email"] for m in prev_members.values()}
+    prev_family = {(prev_ids.get(f["member_id"]), _norm(f["name"])) for f in (prev or {}).get("family_members", [])}
+    # Compared now, before the records are fitted to what is already here
+    for coll in ("events", "ticket_orders", "donations", "sponsorships"):
+        for x in out[coll]:
+            was = before.get(coll, {}).get(x["legacy_source"])
+            if was and not _same(x, was):
+                stats[f"CHECK BY HAND: changed on the old site: {x['legacy_source']}"] += 1
+    if apply and not prev and await db.migration_flags.find_one({"id": "legacy_import_v1"}):
+        sys.exit("Stopped: the old site was already imported. Add --since with the export used last time, so only changes come over.")
     if apply:
         for c in SAMPLE_COLLECTIONS:
             r = await db[c].delete_many({"legacy_sample": True})
@@ -531,9 +609,33 @@ async def write(db, out: dict, imp: Importer, apply: bool) -> collections.Counte
     # One query each up front instead of thousands of round trips to Atlas
     existing_members = {x["email"]: x async for x in db.members.find(
         {"email": {"$in": [m["email"] for m in out["members"]]}})}
-    new_members = []
+    # Someone whose email changed (on either site) is still the same person
+    by_source = {x["legacy_source"]: x async for x in db.members.find({"legacy_source": {"$exists": True}})}
+    new_members, gone, emails = [], set(), {m["id"]: m["email"] for m in out["members"]}
     for m in out["members"]:
-        existing = existing_members.get(m["email"])
+        existing = existing_members.get(m["email"]) or by_source.get(m["legacy_source"])
+        was = prev_members.get(m["email"]) or before.get("members", {}).get(m["legacy_source"])
+        if not existing and was:
+            stats["members deleted on the new site, left out"] += 1
+            gone.add(m["id"])
+            continue
+        if existing and was:
+            remap[m["id"]] = existing["id"]
+            upd = {k: m[k] for k in PROFILE if m.get(k) != was.get(k) and existing.get(k) == was.get(k)}
+            if m["password_hash"] != was["password_hash"] and existing.get("password_hash") == was["password_hash"]:
+                upd["password_hash"] = m["password_hash"]  # changed on the old site, never used on the new one
+                stats["passwords updated"] += 1
+            old_mem, cur = m["membership"], existing.get("membership") or {}
+            if not _same(old_mem, was["membership"]) and old_mem.get("plan") != "free" and not cur.get("lifetime") and (
+                    old_mem.get("lifetime") or cur.get("plan") in (None, "free")
+                    or (old_mem.get("end_date") or datetime.min) > (cur.get("end_date") or datetime.min)):
+                upd["membership"] = old_mem
+                upd["legacy_membership_id"] = m["legacy_membership_id"]
+                stats["memberships renewed or changed"] += 1
+            stats["members updated" if upd else "members unchanged"] += 1
+            if apply and upd:
+                await db.members.update_one({"id": existing["id"]}, {"$set": {**upd, "updated_at": imp.now}})
+            continue
         if not existing:
             stats["members new"] += 1
             new_members.append(m)
@@ -564,16 +666,42 @@ async def write(db, out: dict, imp: Importer, apply: bool) -> collections.Counte
 
     for coll in ("family_members", "membership_history"):
         for x in out[coll]:
+            x["_email"] = emails.get(x["member_id"])
             x["member_id"] = remap.get(x["member_id"], x["member_id"])
+        out[coll] = [x for x in out[coll] if x["member_id"] not in gone]
     for coll in ("ticket_orders", "donations"):
         for x in out[coll]:
+            if x.get("member_id") in gone:
+                x["member_id"] = None
             if x.get("member_id"):
                 x["member_id"] = remap.get(x["member_id"], x["member_id"])
 
     print("  members checked", flush=True)
+    # A renewal lists the family again under a new number: keep people already here, or removed here, as they are
+    family_here = collections.defaultdict(set)
+    async for f in db.family_members.find({}, {"member_id": 1, "name": 1, "_id": 0}):
+        family_here[f["member_id"]].add(_norm(f.get("name")))
+    people = []
+    for f in out["family_members"]:
+        name = _norm(f["name"])
+        if name in family_here[f["member_id"]] or (f["_email"], name) in prev_family:
+            stats["family_members already known"] += 1
+        elif len(family_here[f["member_id"]]) >= imp.household - 1:
+            stats["family_members over the household limit, left out"] += 1
+        else:
+            family_here[f["member_id"]].add(name)
+            people.append(f)
+    out["family_members"] = people
+    for coll in ("family_members", "membership_history"):
+        for x in out[coll]:
+            x.pop("_email", None)
+
+    known_events = await _join_existing_events(db, out, before, stats, apply)
     # Events: a new-site event on the same day with the same title takes the old one's orders
     event_remap = {}
     for e in out["events"]:
+        if e["id"] in known_events or e["legacy_source"] in before.get("events", {}):
+            continue
         day = e["start_date"][:10]
         cands = await db.events.find({"start_date": {"$regex": f"^{day}"}, "legacy_source": {"$exists": False}}).to_list(20)
         match = next((c for c in cands if _norm(c.get("title")) == _norm(e["title"])), None)
@@ -613,6 +741,13 @@ async def write(db, out: dict, imp: Importer, apply: bool) -> collections.Counte
         for x in out[coll]:
             if coll == "events" and x["id"] in event_remap:
                 continue
+            was = before.get(coll, {}).get(x["legacy_source"])
+            if coll == "events" and x["id"] in known_events and x["legacy_source"] not in done:
+                stats["events already merged"] += 1
+                continue
+            if was and x["legacy_source"] not in done:
+                stats[f"{coll} deleted or merged on the new site, left out"] += 1
+                continue
             if x["legacy_source"] in done:
                 stats[f"{coll} already imported"] += 1
                 if coll == "events" and x.get("image_url"):
@@ -633,6 +768,17 @@ async def write(db, out: dict, imp: Importer, apply: bool) -> collections.Counte
                 stats["events flyer link fixed"] += 1
                 if apply:
                     await db.events.update_one({"_id": cur["_id"]}, {"$set": {"image_url": x["image_url"]}})
+    # Left the old newsletter since the last export: respect that here too
+    left = set(x["email"] for x in (prev or {}).get("subscribers", [])) - {x["email"] for x in out["subscribers"]}
+    if left:
+        stats["newsletter: unsubscribed on the old site, removed"] = await db.subscribers.count_documents(
+            {"email": {"$in": list(left)}, "legacy_source": {"$exists": True}})
+        if apply:
+            await db.subscribers.delete_many({"email": {"$in": list(left)}, "legacy_source": {"$exists": True}})
+    for coll in ("ticket_orders", "donations", "sponsorships"):
+        for src in set(before.get(coll, {})) - {x["legacy_source"] for x in out[coll]}:
+            if await db[coll].find_one({"legacy_source": src}, {"_id": 1}):
+                stats[f"CHECK BY HAND: no longer on the old site: {src}"] += 1
     if apply:
         await db.migration_flags.update_one({"id": "legacy_import_v1"}, {"$set": {"id": "legacy_import_v1", "at": datetime.utcnow()}}, upsert=True)
     return stats
@@ -641,6 +787,7 @@ async def write(db, out: dict, imp: Importer, apply: bool) -> collections.Counte
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dump")
+    ap.add_argument("--since", metavar="OLD_DUMP", help="the export used last time: bring over only what changed since")
     ap.add_argument("--write", action="store_true", help="import for real (default is a dry run)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -678,12 +825,16 @@ async def main():
     print(f"Reading {args.dump} ...")
     data = read_dump(args.dump)
     imp = Importer(data, datetime.utcnow())
+    prev = None
+    if args.since:
+        print(f"Reading {args.since} ...")
+        prev = Importer(read_dump(args.since), imp.now).build()
     out = imp.build()
     print("\nFrom the old site:")
     for k, v in sorted(imp.report.items()):
         print(f"  {k}: {v}")
     from database import db
-    stats = await write(db, out, imp, apply=args.write)
+    stats = await write(db, out, imp, apply=args.write, prev=prev)
     print("\n" + ("Written:" if args.write else "Dry run (nothing written). Would do:"))
     for k, v in sorted(stats.items()):
         print(f"  {k}: {v}")
