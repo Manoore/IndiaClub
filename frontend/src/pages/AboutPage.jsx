@@ -6,6 +6,7 @@ import Mandala from "../components/Mandala";
 import { useSiteSettings } from "../api/SiteSettingsContext";
 import { isHidden } from "../components/PageGuard";
 import { apiClient, absoluteUrl } from "../api/client";
+import HallOfHonor from "./HallOfHonor";
 import Honeypot, { HONEYPOT_FIELD } from "../components/Honeypot";
 
 const AboutHub = () => {
@@ -16,7 +17,7 @@ const AboutHub = () => {
     { to: "/about/nonprofit", icon: FileText, title: "Nonprofit Determination", text: "501(c)(3) status and IRS determination affirmation." },
     { to: "/about/tax-returns", icon: Building, title: "Tax Returns", text: "Publicly available 990 filings and financial statements." },
     { to: "/about/past-presidents", icon: Users, title: "Past Presidents", text: "Honoring decades of visionary leadership." },
-    { to: "/about/community-service-awardees", icon: Award, title: "Community Service Awardees", text: "Celebrating volunteers who lift our community." },
+    { to: "/about/community-service-awardees", icon: Award, title: "Hall of Honor", text: "Every Community Service Award recipient since 1977." },
     { to: "/about/difi-awards", icon: Trophy, title: "DIFI Awards Received", text: "Recognition for our cultural & service contributions." },
     { to: "/about/executive-committee", icon: Users, title: "Executive Committee", text: "The volunteer leadership team for the year." },
   ];
@@ -275,39 +276,6 @@ const PastPresidents = () => {
   );
 };
 
-const CommunityServiceAwardees = () => {
-  const [awardees, setAwardees] = useState([]);
-  useEffect(() => {
-    apiClient.get("/awardees")
-      .then((r) => setAwardees(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setAwardees([]));
-  }, []);
-  return (
-    <section className="py-20 bg-cream">
-      <div className="max-w-5xl mx-auto px-6">
-        <p className="text-stone-700 leading-relaxed font-serif text-lg mb-8">
-          Each year India Club of Greater Dayton honors a community member whose volunteer service has uplifted our families and the broader Dayton community. The award is presented at the annual Diwali Mela.
-        </p>
-        <div className="grid md:grid-cols-2 gap-5" data-testid="csa-list">
-          {awardees.map((a) => (
-            <div key={a.id || a.year} className="card-hover p-6 bg-white border border-amber-100 rounded-xl">
-              <div className="flex items-start justify-between mb-3">
-                <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F]">RECIPIENT</div>
-                <div className="font-display text-3xl text-[#8B1A1A]">{a.year}</div>
-              </div>
-              <div className="flex items-center gap-3 mb-2">
-                <Award className="w-5 h-5 text-[#E07A1F]" />
-                <div className="font-display text-2xl text-stone-900">{a.name}</div>
-              </div>
-              <p className="text-sm text-stone-600 leading-relaxed">{a.contribution}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-};
-
 const DIFIAwards = () => {
   const [awards, setAwards] = useState([]);
   useEffect(() => {
@@ -356,7 +324,7 @@ const ExecutiveCommittee = () => {
       .catch(() => setTeam([]));
   }, []);
   return (
-    <section className="py-20 bg-cream relative">
+    <section className="py-20 bg-cream relative overflow-hidden">
       <Mandala className="absolute -right-40 top-10 w-[400px] h-[400px]" color="#8B1A1A" opacity={0.06} />
       <div className="max-w-7xl mx-auto px-6 relative">
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6" data-testid="exec-committee-list">
@@ -367,6 +335,7 @@ const ExecutiveCommittee = () => {
               </div>
               <div className="mt-3 font-display text-lg text-stone-900">{m.name}</div>
               <div className="font-cinzel text-[10px] tracking-[0.18em] text-[#E07A1F]">{(m.role || "").toUpperCase()}</div>
+              {m.serving_since && <div className="mt-1.5 text-sm text-stone-600" data-testid="serving-since">Serving since {m.serving_since}</div>}
             </div>
           ))}
         </div>
@@ -435,13 +404,13 @@ const PrivacyTerms = ({ title, body }) => (
 export default function AboutPage() {
   const { sub } = useParams();
   const headers = {
-    undefined: { eyebrow: "WHO WE ARE", title: "About India Club", subtitle: "A 58-year journey of culture, community and service.", image: "https://images.unsplash.com/photo-1467810563316-b5476525c0f9?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
+    undefined: { eyebrow: "WHO WE ARE", title: "About India Club", subtitle: `A ${new Date().getFullYear() - 1967}-year journey of culture, community and service.`, image: "https://images.unsplash.com/photo-1467810563316-b5476525c0f9?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     mission: { eyebrow: "OUR PURPOSE", title: "Mission & Values", image: "https://images.unsplash.com/photo-1716714620140-9ed26b67e900?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     constitution: { eyebrow: "GOVERNANCE", title: "Constitution & Bylaws", image: "https://images.unsplash.com/photo-1716714607603-8aa6a2f16d84?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     nonprofit: { eyebrow: "501(c)(3)", title: "Nonprofit Determination", image: "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     "tax-returns": { eyebrow: "TRANSPARENCY", title: "Tax Returns", image: "https://images.unsplash.com/photo-1468234847176-28606331216a?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     "past-presidents": { eyebrow: "LEGACY", title: "Past Presidents", image: "https://images.unsplash.com/photo-1605292356183-a77d0a9c9d1d?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
-    "community-service-awardees": { eyebrow: "HONORS", title: "Community Service Awardees", image: "https://images.unsplash.com/photo-1577083753695-e010191bacb5?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
+    "community-service-awardees": { eyebrow: "COMMUNITY SERVICE AWARDS", title: "Hall of Honor", image: "https://images.unsplash.com/photo-1577083753695-e010191bacb5?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     "difi-awards": { eyebrow: "RECOGNITION", title: "DIFI Awards Received", image: "https://images.unsplash.com/photo-1463592177119-bab2a00f3ccb?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     "executive-committee": { eyebrow: "LEADERSHIP", title: "Executive Committee", subtitle: "Meet the volunteers steering ICGD this year.", image: "https://images.unsplash.com/photo-1645264090488-a019de493023?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     privacy: { eyebrow: "LEGAL", title: "Privacy Policy", image: "https://images.unsplash.com/photo-1651512186979-737021ace442?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
@@ -457,7 +426,7 @@ export default function AboutPage() {
       case "nonprofit": return <Nonprofit />;
       case "tax-returns": return <TaxReturns />;
       case "past-presidents": return <PastPresidents />;
-      case "community-service-awardees": return <CommunityServiceAwardees />;
+      case "community-service-awardees": return <HallOfHonor />;
       case "difi-awards": return <DIFIAwards />;
       case "executive-committee": return <ExecutiveCommittee />;
       case "privacy": return <PrivacyTerms title="Privacy Policy" body="ICGD respects your privacy. We collect only the information needed to deliver our services — membership management, event registration and communications. We do not sell your data. You may request deletion at any time by emailing contact@indiaclubdayton.org." />;

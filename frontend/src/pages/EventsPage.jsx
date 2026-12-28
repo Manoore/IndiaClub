@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useMemberAuth } from "../api/MemberAuthContext";
 import PageHeader from "../components/PageHeader";
-import { Calendar, Clock, MapPin, Sparkles, Star, Ticket, Loader2, Search, List, CalendarDays, ArrowRight } from "lucide-react";
+import { Calendar, Clock, MapPin, Sparkles, Ticket, Loader2, Search, List, CalendarDays, ArrowRight } from "lucide-react";
 import { useToast } from "../hooks/use-toast";
 import Mandala from "../components/Mandala";
 import TicketPurchaseModal from "../components/TicketPurchaseModal";
-import { apiClient } from "../api/client";
+import { apiClient, absoluteUrl } from "../api/client";
+import usePageContent from "../api/usePageContent";
+import { EventAlbums, PreviewBar, SectionGrid } from "../components/PageSections";
 import EventsCalendar, { eventDate, isEventOver } from "../components/EventsCalendar";
-import useMembershipCta from "../components/useMembershipCta";
 
 // Shown when an event has no flyer or its picture link no longer works
 export const EVENT_FALLBACK = "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600";
@@ -69,7 +70,7 @@ const EventsHub = ({ categories }) => (
       ))}
       {categories.length === 0 && (
         <div className="col-span-full text-center text-stone-500 py-10 border border-dashed border-stone-300 rounded-xl" data-testid="events-hub-empty">
-          No event categories yet. Add them in Admin → Event Categories.
+          No event categories yet. Add them in Admin → Event Pages.
         </div>
       )}
     </div>
@@ -286,59 +287,50 @@ const UpcomingList = ({ filterSlug }) => {
   );
 };
 
-const CategoryHero = ({ cat }) => {
-  const cta = useMembershipCta();
-  return (
-    <section className="py-16 bg-deepcream relative overflow-hidden">
-      <Mandala className="absolute -right-32 top-0 w-[420px] h-[420px]" color={cat.color || "#8B1A1A"} opacity={0.08} />
-      <div className="max-w-5xl mx-auto px-6 relative">
-        <p className="text-stone-700 leading-relaxed font-serif text-lg mb-6">{cat.long_description || cat.description}</p>
-        {(cat.highlights?.length > 0 || cat.venue || cat.typical_timing) && (
-          <div className="grid md:grid-cols-2 gap-8 mt-8">
-            <div className="bg-white p-6 rounded-2xl border border-amber-100">
-              <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F] mb-3">WHAT TO EXPECT</div>
-              <ul className="space-y-2">
-                {(cat.highlights || []).map((h, i) => (
-                  <li key={i} className="flex items-start gap-2 text-stone-700 text-sm"><Star className="w-4 h-4 text-[#E07A1F] mt-0.5 flex-shrink-0 fill-current" /><span>{h}</span></li>
-                ))}
-              </ul>
-            </div>
-            <div className="space-y-4">
-              {cat.venue && (
-                <div className="bg-white p-5 rounded-xl border border-amber-100 flex items-start gap-3">
-                  <MapPin className="w-5 h-5 text-[#8B1A1A] mt-0.5" />
-                  <div>
-                    <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F]">USUAL VENUE</div>
-                    <div className="font-medium text-stone-800 mt-0.5">{cat.venue}</div>
-                  </div>
-                </div>
-              )}
-              {cat.typical_timing && (
-                <div className="bg-white p-5 rounded-xl border border-amber-100 flex items-start gap-3">
-                  <Calendar className="w-5 h-5 text-[#8B1A1A] mt-0.5" />
-                  <div>
-                    <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F]">TIMING</div>
-                    <div className="font-medium text-stone-800 mt-0.5">{cat.typical_timing}</div>
-                  </div>
-                </div>
-              )}
-              <div className="bg-[#8B1A1A] p-5 rounded-xl text-amber-50">
-                <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F]">GET INVOLVED</div>
-                <div className="font-display text-lg mt-1 mb-3">Volunteer or Sponsor</div>
-                <div className="flex gap-2">
-                  <Link to="/sponsorship/become-sponsor" className="px-4 py-2 bg-[#E07A1F] hover:bg-[#c66c1a] text-white rounded text-xs font-medium transition">Sponsor This</Link>
-                  <Link to="/contact" className="px-4 py-2 border border-amber-100/30 hover:bg-white/10 rounded text-xs font-medium transition">Volunteer</Link>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-        <div className="flex items-center gap-3 mt-8">
-          <Link to={cta.to} className="px-5 py-2.5 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md text-sm font-medium transition">{cta.label}</Link>
-          <Link to="/events/upcoming" className="px-5 py-2.5 border-2 border-[#8B1A1A] text-[#8B1A1A] hover:bg-[#8B1A1A] hover:text-amber-50 rounded-md text-sm font-medium transition">See Upcoming Events</Link>
+// Upcoming Events: the list comes first, with one line above it and the volunteer/sponsor box below
+const GetInvolved = () => (
+  <section className="pb-16 bg-cream">
+    <div className="max-w-7xl mx-auto px-6">
+      <div className="bg-[#8B1A1A] p-7 rounded-xl text-amber-50 flex flex-wrap items-center justify-between gap-5" data-testid="events-involved">
+        <div>
+          <div className="font-cinzel text-xs tracking-[0.22em] text-amber-200">GET INVOLVED</div>
+          <h2 className="font-display text-2xl mt-1">Volunteer or Sponsor</h2>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Link to="/sponsorship/become-sponsor" className="px-5 py-2.5 bg-[#E07A1F] hover:bg-[#c66c1a] text-white rounded text-sm font-medium transition">Become a Sponsor</Link>
+          <Link to="/contact" className="px-5 py-2.5 border border-amber-100/40 hover:bg-white/10 rounded text-sm font-medium transition">Volunteer</Link>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
+);
+
+// An event landing page (DIFI, Diwali, ...), written in Admin > Event Pages
+const EventLanding = ({ slug }) => {
+  const { page, loading, preview } = usePageContent("event", slug);
+  useEffect(() => { if (page) document.title = `${page.title} · Events | India Club of Greater Dayton`; }, [page]);
+  if (loading) return <div className="min-h-[60vh] bg-cream flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-[#8B1A1A]" aria-label="Loading" /></div>;
+  if (!page) {
+    return (
+      <section className="bg-cream min-h-[55vh] px-6 py-24 text-center" data-testid="event-page-missing">
+        <h1 className="font-display text-4xl text-[#8B1A1A]">This page isn't available</h1>
+        <Link to="/events" className="mt-7 inline-block px-6 py-3 bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 rounded-md font-medium">See all events</Link>
+      </section>
+    );
+  }
+  return (
+    <>
+      {preview && <PreviewBar />}
+      <PageHeader eyebrow={page.eyebrow || "EVENTS"} title={page.title} subtitle={page.subtitle} image={absoluteUrl(page.image_url)} />
+      {page.sections.length > 0 && (
+        <section className="py-16 bg-deepcream relative overflow-hidden" data-testid="event-landing">
+          <Mandala className="absolute -right-32 top-0 w-[420px] h-[420px]" color={page.color || "#8B1A1A"} opacity={0.08} />
+          <div className="relative"><SectionGrid sections={page.sections} /></div>
+        </section>
+      )}
+      <EventAlbums albums={page.albums} />
+      <UpcomingList filterSlug={slug} />
+    </>
   );
 };
 
@@ -352,6 +344,7 @@ export default function EventsPage() {
       .catch(() => setCategories([]));
   }, []);
 
+  if (sub && sub !== "past" && sub !== "upcoming") return <EventLanding slug={sub} />;
   const cat = categories.find((c) => c.slug === sub);
   const header = sub === "past"
     ? { eyebrow: "LOOKING BACK", title: "Past Events", subtitle: "Celebrations and gatherings the India Club community has shared." }
@@ -361,8 +354,11 @@ export default function EventsPage() {
   return (
     <>
       <PageHeader {...header} />
-      {sub && cat && <CategoryHero cat={cat} />}
+      {sub === "upcoming" && (
+        <div className="bg-cream pt-12 -mb-6"><p className="max-w-7xl mx-auto px-6 font-serif text-lg md:text-xl text-stone-800" data-testid="events-register-early">Register early — many events sell out, and members enjoy priority booking and discounted pricing</p></div>
+      )}
       {!sub ? <EventsHub categories={categories} /> : <UpcomingList filterSlug={sub} />}
+      {sub === "upcoming" && <GetInvolved />}
     </>
   );
 }

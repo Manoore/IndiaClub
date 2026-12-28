@@ -4,7 +4,7 @@ import { useAdminAuth } from "../api/AdminAuthContext";
 import {
   LogOut, LayoutDashboard, Calendar, Newspaper, Users, Image, Building2, Heart, FileText,
   Award, Trophy, Inbox, ClipboardList, DollarSign, Tag, GraduationCap, Settings, Menu, X, Gift, Edit3, Ticket,
-  Sparkles, Quote, BarChart3, UsersRound, ScanLine, Handshake, Store, FileSpreadsheet, ShieldCheck, History, BookOpen, PenLine,
+  Sparkles, Quote, BarChart3, UsersRound, ScanLine, Handshake, Store, FileSpreadsheet, ShieldCheck, History, BookOpen, PenLine, Megaphone,
 } from "lucide-react";
 
 const NAV_GROUPS = [
@@ -29,7 +29,7 @@ const NAV_GROUPS = [
       { to: "/admin/feature-highlights", area: "content", label: "Feature Tiles", icon: Sparkles },
       { to: "/admin/testimonials", area: "content", label: "Testimonials", icon: Quote },
       { to: "/admin/site-stats", area: "content", label: "Site Stats", icon: BarChart3 },
-      { to: "/admin/event-categories", area: "events", label: "Event Categories", icon: Sparkles },
+      { to: "/admin/event-categories", area: "events", label: "Event Pages", icon: Sparkles },
       { to: "/admin/difi-awards", area: "content", label: "DIFI Awards", icon: Trophy },
       { to: "/admin/constitution", area: "content", label: "Constitution", icon: FileText },
     ],
@@ -43,11 +43,12 @@ const NAV_GROUPS = [
       { to: "/admin/news", area: "content", label: "News", icon: Newspaper },
       { to: "/admin/magazine-issues", area: "content", label: "Magazine Editions", icon: BookOpen },
       { to: "/admin/magazine-articles", area: "content", label: "Magazine Articles", icon: PenLine },
+      { to: "/admin/magazine-buttons", area: "content", label: "Magazine Buttons", icon: Megaphone },
       { to: "/admin/exec-team", area: "content", label: "Executive Team", icon: Users },
       { to: "/admin/gallery", area: "content", label: "Gallery", icon: Image },
       { to: "/admin/programs", area: "content", label: "Programs", icon: GraduationCap },
       { to: "/admin/past-presidents", area: "content", label: "Past Presidents", icon: Award },
-      { to: "/admin/awardees", area: "content", label: "Awardees", icon: Trophy },
+      { to: "/admin/awardees", area: "content", label: "Hall of Honor", icon: Trophy },
       { to: "/admin/tax-returns", area: "content", label: "Tax Returns", icon: FileText },
     ],
   },
@@ -55,6 +56,7 @@ const NAV_GROUPS = [
     label: "Partners",
     items: [
       { to: "/admin/sponsorships", area: "sponsors", label: "Sponsorships", icon: Handshake },
+      { to: "/admin/become-sponsor", area: "sponsors", label: "Become a Sponsor Page", icon: FileText },
       { to: "/admin/sponsorship-plans", area: "sponsors", label: "Sponsorship Plans", icon: ClipboardList },
       { to: "/admin/sponsors", area: "sponsors", label: "Sponsor Listings", icon: Building2 },
       { to: "/admin/donors", area: "sponsors", label: "Donors", icon: Heart },
@@ -71,6 +73,7 @@ const NAV_GROUPS = [
       { to: "/admin/donations", area: "finance", label: "Donations", icon: DollarSign },
       { to: "/admin/event-registrations", area: "events", label: "Registrations", icon: Calendar },
       { to: "/admin/contact-messages", area: "content", label: "Contact Inbox", icon: Inbox },
+      { to: "/admin/magazine-submissions", area: "content", label: "Magazine Submissions", icon: Megaphone },
       { to: "/admin/subscribers", area: "content", label: "Subscribers", icon: Users },
     ],
   },
@@ -192,7 +195,7 @@ export default function AdminLayout({ children }) {
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0 overflow-x-hidden">
+      <main className="flex-1 min-w-0 overflow-x-clip">
         {/* Mobile topbar */}
         <header className="lg:hidden sticky top-0 z-20 bg-white border-b border-stone-200 flex items-center justify-between px-4 py-3">
           <button

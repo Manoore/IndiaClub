@@ -16,9 +16,10 @@ import { ask } from "../components/AskDialog";
  *  - fields: [{ key, label, type: 'text'|'textarea'|'number'|'select'|'image'|'file'|'checkbox'|'tags'|'array-of-objects'|'plan-tiers', options?, required, placeholder, default }]
  *    'image' and 'file' (PDF) upload straight from the computer, with an optional pasted link
  *  - readOnly (for inbox-style)
- *  - extraActions: function(row) returning JSX (for approve/reject etc)
+ *  - onItems: function(items), called after every load
+ *  - extraActions: function(row, reload, items) returning JSX (for approve/reject etc)
  */
-export default function CrudPage({ title, description, endpoint, columns, fields, readOnly = false, extraActions = null, isInbox = false }) {
+export default function CrudPage({ title, description, endpoint, columns, fields, readOnly = false, extraActions = null, isInbox = false, onItems = null }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // null=closed, {}=create, obj=edit
@@ -32,6 +33,7 @@ export default function CrudPage({ title, description, endpoint, columns, fields
     try {
       const r = await apiClient.get(url);
       setItems(r.data || []);
+      if (onItems) onItems(r.data || []);
     } catch (e) {
       toast({ title: "Failed to load", description: String(e.message) });
     } finally {
@@ -117,7 +119,7 @@ export default function CrudPage({ title, description, endpoint, columns, fields
                     </td>
                   ))}
                   <td className="px-5 py-3 text-right whitespace-nowrap">
-                    {extraActions && extraActions(row, load)}
+                    {extraActions && extraActions(row, load, items)}
                     {!readOnly && (
                       <button onClick={() => setEditing(row)} className="p-1.5 text-stone-500 hover:text-[#8B1A1A] ml-1" title="Edit"><Pencil className="w-4 h-4" /></button>
                     )}

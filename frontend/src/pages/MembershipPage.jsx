@@ -8,6 +8,7 @@ import PaymentMethodPicker, { startCardPayment } from "../components/PaymentMeth
 import { useMemberAuth } from "../api/MemberAuthContext";
 import { apiClient } from "../api/client";
 import MembershipLanding from "./MembershipLanding";
+import FreeAccountSection from "../components/FreeAccountSection";
 import MembershipTermNote, { fmtLongDate } from "../components/MembershipTermNote";
 
 const US_STATES = [
@@ -623,6 +624,7 @@ export default function MembershipPage() {
         <PageHeader {...header} />
         {memberBanner}
         <TierGrid tiers={regularTiers} onJoin={setActive} focusedPlan={focused} authState={authState} navigate={navigate} />
+        <div className="bg-cream pb-10"><FreeAccountSection isAuthed={authState.isAuthed} free={plans.find((p) => p.slug === "free")} onJoin={setActive} /></div>
         {active && <JoinModal plan={active} onClose={() => setActive(null)} />}
       </>
     );

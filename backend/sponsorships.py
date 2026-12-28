@@ -16,7 +16,9 @@ from admin_access import admin_guard
 from audit import audit
 from database import db
 from membership_rules import year_end
+from membership_service import parse_dt
 from models import gen_id
+from rich_text import safe_link
 from spam import spam_guard
 
 public_router = APIRouter(prefix="/api")
@@ -100,6 +102,36 @@ async def expire_sponsorships(now: datetime) -> int:
     await db.sponsors.update_many(
         {"sponsorship_id": {"$ne": None}, "expires_at": {"$lt": now}, "active": True}, {"$set": {"active": False}})
     return r.modified_count
+
+
+def sponsor_state(s: dict, now: datetime) -> str:
+    """live | hidden | scheduled | expired, for one sponsor record."""
+    start, end = parse_dt(s.get("start_date")), parse_dt(s.get("expires_at"))
+    if not s.get("active", True):
+        return "expired" if end and end < now else "hidden"
+    if start and start > now:
+        return "scheduled"
+    return "expired" if end and end < now and s.get("auto_hide", True) else "live"
+
+
+PUBLIC_SPONSOR = ("id", "name", "logo_url", "tier", "website", "category", "description", "email", "phone", "order")
+
+
+TIER_ORDER = ["Platinum", "Gold", "Silver", "Bronze"]
+
+
+def sponsor_rank(s: dict):
+    """Tiers from Platinum down, other tiers after them, then the order set by the club."""
+    tier = s.get("tier") or "Bronze"
+    return (TIER_ORDER.index(tier) if tier in TIER_ORDER else len(TIER_ORDER), tier, s.get("order") or 0)
+
+
+async def live_sponsors() -> list:
+    """The one list every page uses: published, started and not past its end date."""
+    now = datetime.utcnow()
+    rows = [s for s in await db.sponsors.find({"active": True}).sort("order", 1).to_list(1000) if sponsor_state(s, now) == "live"]
+    rows.sort(key=sponsor_rank)
+    return [{**{k: s.get(k) for k in PUBLIC_SPONSOR}, "website": safe_link(s.get("website"))} for s in rows]
 
 
 # ===================== Public =====================

@@ -66,11 +66,11 @@ export default function Home() {
     apiClient.get("/classifieds").then((r) => setClassifieds(Array.isArray(r.data) ? r.data : [])).catch(() => setClassifieds([]));
   }, [isAuthed]);
 
-  // Compute "years of service" from Stat 1 if it looks like a year, else default to 58
+  // Compute "years of service" from Stat 1 if it looks like a year, else from 1967
   const founded = parseInt(s.home_stat_1_value, 10);
   const yearsOfService = !isNaN(founded) && founded > 1900 && founded < 2100
     ? new Date().getFullYear() - founded
-    : 58;
+    : new Date().getFullYear() - 1967;
   return (
     <>
       <HomeHero />
@@ -253,7 +253,7 @@ export default function Home() {
             ))}
             {eventCategories.length === 0 && (
               <div className="col-span-full text-center text-stone-500 py-6 border border-dashed border-stone-300 rounded-xl" data-testid="home-event-categories-empty">
-                No event categories yet. Add them in Admin → Event Categories.
+                No event categories yet. Add them in Admin → Event Pages.
               </div>
             )}
           </div>

@@ -48,17 +48,8 @@ async def seed_if_empty():
             for i, (y, n) in enumerate(pres)
         ])
 
-    # ---- Awardees ----
+    # ---- DIFI awards (community service awards come from hall_of_honor.py) ----
     if await db.awardees.count_documents({}) == 0:
-        csa = [
-            (2024, "Dr. Suresh Gupta", "Health & education advocacy across Greater Dayton"),
-            (2023, "Mrs. Lalita Rao", "Senior care initiatives and community kitchen"),
-            (2022, "Pradeep Mehta", "Youth mentorship and summer STEM camps"),
-            (2021, "Dr. Anjali Verma", "Pandemic-era community health response"),
-            (2019, "Hyacinth Dey", "Decades of cultural programming leadership"),
-            (2018, "Ravi Swaminathan", "Sustained financial stewardship of ICGD"),
-            (2017, "Bhanu Raghavan", "Multi-year service across two presidential terms"),
-        ]
         difi = [
             (2024, "Outstanding Cultural Showcase", "Diwali Mela performance"),
             (2023, "Best Multicultural Booth", "DIFI World Affairs Festival"),
@@ -68,8 +59,6 @@ async def seed_if_empty():
             (2017, "Best Performance Group", "Indian classical dance"),
         ]
         docs = []
-        for i, (y, n, c) in enumerate(csa):
-            docs.append({"id": f"csa-{i}", "year": y, "name": n, "contribution": c, "type": "community", "order": i})
         for i, (y, n, c) in enumerate(difi):
             docs.append({"id": f"difi-{i}", "year": y, "name": n, "contribution": c, "type": "difi", "order": i})
         await db.awardees.insert_many(docs)
@@ -560,8 +549,8 @@ async def seed_if_empty():
         stats = [
             {"label": "Founded", "value": "1967"},
             {"label": "Member Families", "value": "1000+"},
-            {"label": "Annual Events", "value": "40+"},
-            {"label": "Years of Service", "value": "58"},
+            {"label": "United Community", "value": "One"},
+            {"label": "Years of Service", "value": "59", "years_since": 1967},
         ]
         await db.site_stats.insert_many([
             {"id": f"stat-{i}", **s, "order": (i + 1) * 10, "active": True, "created_at": datetime.utcnow()}

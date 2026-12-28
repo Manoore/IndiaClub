@@ -4,11 +4,13 @@ from starlette.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from pathlib import Path
 from typing import List, Optional
-from datetime import datetime
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 import asyncio
 import base64
 import logging
 import os
+import re
 
 load_dotenv(Path(__file__).parent / ".env")
 if not os.environ.get("JWT_SECRET"):
@@ -51,15 +53,20 @@ from membership_service import (
 )
 from legacy_samples import seed_legacy_samples
 from sponsorships import (
-    public_router as sponsorships_public_router, admin_router as sponsorships_admin_router,
-    seed_sponsorship_plans, valid_sponsor, expire_sponsorships,
+    sponsor_rank, public_router as sponsorships_public_router, admin_router as sponsorships_admin_router,
+    seed_sponsorship_plans, valid_sponsor, expire_sponsorships, live_sponsors, sponsor_state,
 )
 from reports import router as reports_router
 from community import public_router as community_public_router, admin_router as community_admin_router, ensure_slugs
 from magazine import public_router as magazine_router, ensure_magazine_slugs
 from emailer import message, send_email
-from site_pages import (PROGRAMS, TAX_RETURNS, apply_december_feedback, file_is_restricted, hidden_paths, require_published,
+from site_pages import (PROGRAMS, TAX_RETURNS, apply_december_feedback, apply_december_highlights, file_is_restricted, hidden_paths, require_published,
                         router as site_pages_router, without_hidden_links)
+from page_content import public_router as pages_router, admin_router as page_admin_router, event_menu
+from gallery_albums import public_router as gallery_router, admin_router as gallery_admin_router
+from hall_of_honor import router as awards_router, ensure_hall_of_honor
+from magazine_actions import public_router as magazine_actions_router, admin_router as magazine_actions_admin_router
+from rich_text import safe_link
 from password_links import router as password_links_router
 from classifieds import public_router as classifieds_router, admin_router as classifieds_admin_router, ensure_classifieds
 from spam import spam_guard, check_login_allowed, record_login_failure, clear_login_failures
@@ -547,14 +554,9 @@ async def list_exec():
     return _strip(await db.exec_team.find({"active": True}).sort("order", 1).to_list(100))
 
 
-@api.get("/gallery")
-async def list_gallery():
-    return _strip(await db.gallery.find().sort("created_at", -1).to_list(5000))
-
-
 @api.get("/sponsors")
 async def list_sponsors():
-    return _strip(await db.sponsors.find({"active": True}).sort("order", 1).to_list(200))
+    return await live_sponsors()
 
 
 @api.get("/donors")
@@ -622,12 +624,6 @@ async def list_pp():
     return _strip(await db.past_presidents.find().sort("order", 1).to_list(100))
 
 
-@api.get("/awardees")
-async def list_awardees(type: Optional[str] = None):
-    f = {"type": type} if type else {}
-    return _strip(await db.awardees.find(f).sort("year", -1).to_list(100))
-
-
 @api.get("/tax-returns")
 async def list_tax():
     await require_published(TAX_RETURNS)
@@ -676,7 +672,15 @@ async def list_testimonials():
 
 @api.get("/site-stats")
 async def list_site_stats():
-    return _strip(await db.site_stats.find({"active": True}).sort("order", 1).to_list(20))
+    rows = _strip(await db.site_stats.find({"active": True}).sort("order", 1).to_list(20))
+    for r in rows:
+        if r.get("years_since"):
+            r["value"] = str(_club_year() - r["years_since"])
+    return rows
+
+
+def _club_year() -> int:
+    return datetime.now(ZoneInfo("America/New_York")).year
 
 
 @api.get("/event-categories")
@@ -686,7 +690,7 @@ async def list_event_categories():
 
 @api.get("/event-categories/{slug}")
 async def get_event_category(slug: str):
-    d = await db.event_categories.find_one({"slug": slug})
+    d = await db.event_categories.find_one({"slug": slug, "active": {"$ne": False}})
     if not d:
         raise HTTPException(404, "Not found")
     return _strip(d)
@@ -710,7 +714,11 @@ async def get_site_settings():
         await db.site_settings.insert_one(default)
         s = default
     s.pop("_id", None)
+    founded = str(s.get("home_stat_1_value") or "")
+    years = _club_year() - int(founded) if re.fullmatch(r"(19|20)\d\d", founded) else _club_year() - 1967
+    s["home_hero_subtitle"] = (s.get("home_hero_subtitle") or "").replace("{years}", str(years))
     s["hidden_pages"] = await hidden_paths()
+    s["event_pages"] = await event_menu()
     return s
 
 
@@ -769,7 +777,12 @@ COLL_NAMES = {
 def register_admin_crud(name: str, model_cls, coll: str):
     @admin.get(f"/{name}", name=f"admin_list_{name}")
     async def list_all(request: Request):
-        items = await db[coll].find().sort("created_at", -1).to_list(5000)
+        items = await db[coll].find().sort([("year", -1), ("order", 1)] if name == "awardees" else [("created_at", -1)]).to_list(5000)
+        if name == "sponsors":
+            now = datetime.utcnow()
+            for s in items:
+                s["_state"] = sponsor_state(s, now)
+            items.sort(key=sponsor_rank)
         if name == "events":
             cats = role_categories(request.state.admin_user.get("role"))
             items = [e for e in items if category_allowed(e.get("category"), cats)]
@@ -786,7 +799,7 @@ def register_admin_crud(name: str, model_cls, coll: str):
     async def create(body: dict, request: Request):
         # Validate via model class
         obj = model_cls(**{k: v for k, v in body.items() if v is not None and v != ""})
-        d = obj.model_dump()
+        d = {**obj.model_dump(), **_tidy_admin_write(name, body)}
         if name == "events":
             cats = role_categories(request.state.admin_user.get("role"))
             if not category_allowed(d.get("category"), cats):
@@ -802,6 +815,7 @@ def register_admin_crud(name: str, model_cls, coll: str):
     async def update(id: str, body: dict, request: Request):
         body.pop("_id", None)
         body.pop("id", None)
+        body.update(_tidy_admin_write(name, body))
         if name in ("membership-plans", "sponsorship-plans"):
             # Validate tiers and rule settings the same way as on create
             body = model_cls(**{**{k: v for k, v in body.items() if v is not None}, "id": id}).model_dump()
@@ -864,7 +878,27 @@ def _admin_name(request: Request) -> str:
     return getattr(request.state, "admin_user", {}).get("username", "admin")
 
 
+def _tidy_admin_write(name: str, body: dict) -> dict:
+    """Values stored differently from how the form sends them."""
+    out = {}
+    if name == "sponsors":
+        for k, clock in (("start_date", time(0, 0)), ("expires_at", time(23, 59, 59))):
+            if k in body:
+                try:
+                    # A day picked in the form counts in full
+                    out[k] = datetime.combine(date.fromisoformat(str(body[k])[:10]), clock) if body[k] else None
+                except ValueError:
+                    raise HTTPException(400, "Please check the dates")
+        if (body.get("website") or "").strip():
+            out["website"] = safe_link(body["website"])
+            if not out["website"]:
+                raise HTTPException(400, "Please check the website address")
+    return out
+
+
 def _validate_admin_write(name: str, d: dict):
+    if name == "sponsors" and d.get("start_date") and d.get("expires_at") and _parse_dt(d["start_date"]) > _parse_dt(d["expires_at"]):
+        raise HTTPException(400, "The end date is before the start date")
     if name == "events":
         try:
             validate_event_pricing(d)
@@ -894,6 +928,14 @@ for name, cls in COLLECTIONS.items():
     register_admin_crud(name, cls, COLL_NAMES[name])
 
 
+@admin.post("/sponsors/order")
+async def order_sponsors(body: dict):
+    """New order for the sponsors of one tier."""
+    for i, id_ in enumerate([x for x in body.get("ids") or [] if isinstance(x, str)][:500]):
+        await db.sponsors.update_one({"id": id_}, {"$set": {"order": (i + 1) * 10}})
+    return {"ok": True}
+
+
 # Admin read-only inbox-style endpoints
 INBOX_COLLECTIONS = {
     "membership-applications": "membership_applications",
@@ -902,6 +944,7 @@ INBOX_COLLECTIONS = {
     "donations": "donations",
     "sponsorship-inquiries": "sponsorship_inquiries",
     "event-registrations": "event_registrations",
+    "magazine-submissions": "magazine_submissions",
 }
 
 
@@ -1137,6 +1180,13 @@ app.include_router(reports_router)
 app.include_router(community_public_router)
 app.include_router(classifieds_router)
 app.include_router(classifieds_admin_router)
+app.include_router(magazine_actions_router)
+app.include_router(magazine_actions_admin_router)
+app.include_router(pages_router)
+app.include_router(page_admin_router)
+app.include_router(gallery_router)
+app.include_router(gallery_admin_router)
+app.include_router(awards_router)
 app.include_router(magazine_router)
 app.include_router(community_admin_router)
 app.include_router(membership_public_router)
@@ -1252,6 +1302,8 @@ async def run_migrations():
     await ensure_magazine_slugs()
     await ensure_classifieds()
     await apply_december_feedback()
+    await apply_december_highlights()
+    await ensure_hall_of_honor()
     await load_custom_roles()
 
 

@@ -89,6 +89,7 @@ class ExecMember(BaseModel):
     name: str
     role: str
     image_url: Optional[str] = None
+    serving_since: Optional[int] = Field(None, ge=1967, le=2100)  # first year on the committee, not the start of the current role
     bio: Optional[str] = None
     order: int = 100
     active: bool = True
@@ -109,10 +110,16 @@ class Sponsor(BaseModel):
     logo_url: Optional[str] = None
     tier: str = "Bronze"  # Platinum | Gold | Silver | Bronze
     website: Optional[str] = None
-    active: bool = True
+    category: Optional[str] = ""
+    description: Optional[str] = Field("", max_length=600)
+    email: Optional[str] = ""  # shown publicly
+    phone: Optional[str] = ""  # shown publicly
+    active: bool = True  # published
     order: int = 100
     sponsorship_id: Optional[str] = None  # set when created from a paid sponsorship
+    start_date: Optional[datetime] = None
     expires_at: Optional[datetime] = None
+    auto_hide: bool = True  # leave the public site after expires_at
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -202,10 +209,14 @@ class PastPresident(BaseModel):
 
 class Awardee(BaseModel):
     id: str = Field(default_factory=gen_id)
-    year: int
+    year: int = Field(ge=1900, le=2100)
     name: str
     contribution: Optional[str] = None
     type: str = "community"  # community | difi
+    photo_url: Optional[str] = None
+    posthumous: bool = False
+    published: bool = True
+    review_note: Optional[str] = ""  # for admins only
     order: int = 100
 
 
@@ -364,7 +375,7 @@ class SiteSettings(BaseModel):
     # Home hero
     home_hero_eyebrow: str = "SINCE 1967"
     home_hero_title: str = "India Club of Greater Dayton"
-    home_hero_subtitle: str = "A vibrant home for 1000+ Indian-American families — celebrating heritage, culture and community for 58 years and counting."
+    home_hero_subtitle: str = "A vibrant home for 1000+ Indian-American families — celebrating heritage, culture and community for {years} years and counting."  # {years} = this year minus the founding year
     home_hero_cta_primary: str = "Become a Member"
     home_hero_cta_secondary: str = "Explore Events"
     home_hero_image: Optional[str] = ""
@@ -373,8 +384,8 @@ class SiteSettings(BaseModel):
     home_stat_1_label: str = "Founded"
     home_stat_2_value: str = "1000+"
     home_stat_2_label: str = "Families"
-    home_stat_3_value: str = "40+"
-    home_stat_3_label: str = "Events / Year"
+    home_stat_3_value: str = "One"
+    home_stat_3_label: str = "United Community"
     # Why Join
     home_why_join_title: str = "Why join India Club?"
     home_why_join_text: str = "Members enjoy discounted tickets to all our cultural events, voting rights at the AGM, a quarterly newsletter, and the unmatched joy of belonging to a 1000+ family Indian community in the heart of Ohio."
@@ -585,6 +596,7 @@ class SiteStat(BaseModel):
     id: str = Field(default_factory=gen_id)
     label: str
     value: str
+    years_since: Optional[int] = Field(None, ge=1900, le=2100)  # shows this year minus that year instead of the value
     order: int = 100
     active: bool = True
     created_at: datetime = Field(default_factory=datetime.utcnow)

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from admin_access import admin_guard
 from audit import audit
 from database import db
+from page_content import unpublished_paths
 
 router = APIRouter(prefix="/api/admin/site-settings", dependencies=[Depends(admin_guard)])
 
@@ -29,8 +30,8 @@ async def _stored() -> List[str]:
 
 
 async def hidden_paths() -> List[str]:
-    """Every public address that is switched off, including single unpublished programs."""
-    out = await _stored()
+    """Every public address that is switched off, including single unpublished programs and event pages."""
+    out = await _stored() + await unpublished_paths()
     if PROGRAMS not in out:
         out += [f"{PROGRAMS}/{p['slug']}" async for p in db.programs.find({"published": False}, {"slug": 1})]
     return out
@@ -126,3 +127,20 @@ async def apply_december_feedback():
         "description": "Our quarterly magazine with event highlights, member stories, recipes and cultural articles, online and as a PDF."}})
     await db.perks.update_one({"id": "perk-namaskar", "title": {"$regex": "Namaska"}}, {"$set": {"active": False}})
     await db.migration_flags.insert_one({"id": "feedback_2026_12"})
+
+
+async def apply_december_highlights():
+    """Once: "40+ Annual Events" becomes "One United Community", and years of service count themselves from 1967."""
+    if await db.migration_flags.find_one({"id": "highlights_2026_12"}):
+        return
+    await db.site_stats.update_one({"value": "40+", "label": "Annual Events"}, {"$set": {"value": "One", "label": "United Community"}})
+    await db.site_stats.update_one({"label": "Years of Service"}, {"$set": {"years_since": 1967}})
+    s = await db.site_settings.find_one({"id": "main"}) or {}
+    changes = {}
+    if s.get("home_stat_3_value") == "40+":
+        changes.update(home_stat_3_value="One", home_stat_3_label="United Community")
+    if "58 years" in (s.get("home_hero_subtitle") or ""):
+        changes["home_hero_subtitle"] = s["home_hero_subtitle"].replace("58 years", "{years} years")
+    if changes:
+        await db.site_settings.update_one({"id": "main"}, {"$set": changes})
+    await db.migration_flags.insert_one({"id": "highlights_2026_12"})

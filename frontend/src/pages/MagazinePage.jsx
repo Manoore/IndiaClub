@@ -1,9 +1,37 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Loader2, BookOpen, ArrowRight } from "lucide-react";
+import { Loader2, BookOpen, ArrowRight, HandHeart, Megaphone, Trophy } from "lucide-react";
 import PageHeader from "../components/PageHeader";
 import { apiClient } from "../api/client";
 import { IssueCover, IssueCard, ArticleCard, MAG_NAME, fmtIssueDate } from "../components/MagazineParts";
+
+const ACTION_ICON = { advertise: Megaphone, youth: Trophy, volunteer: HandHeart };
+
+// Advertise and the two nominations. Wording, links and visibility: Admin > Magazine Buttons
+const Actions = () => {
+  const [actions, setActions] = useState([]);
+  useEffect(() => { apiClient.get("/magazine/actions").then((r) => setActions(r.data || [])).catch(() => setActions([])); }, []);
+  if (!actions.length) return null;
+  return (
+    <section className="pt-12 pb-2 bg-cream" data-testid="magazine-actions">
+      <div className={`max-w-6xl mx-auto px-6 grid gap-5 ${actions.length > 1 ? "md:grid-cols-2" : ""} ${actions.length > 2 ? "lg:grid-cols-3" : ""}`}>
+        {actions.map((a) => {
+          const Icon = ACTION_ICON[a.key] || Megaphone;
+          const inside = (
+            <>
+              <Icon className="w-7 h-7 text-amber-300 flex-shrink-0 mt-0.5" />
+              <span className="flex-1 min-w-0"><span className="block font-display text-2xl leading-tight">{a.label}</span>{a.text && <span className="block mt-1.5 text-[15px] leading-relaxed text-amber-50/90">{a.text}</span>}</span>
+              <ArrowRight className="w-5 h-5 mt-1.5 flex-shrink-0 group-hover:translate-x-1 transition-transform" />
+            </>
+          );
+          const cls = "group flex items-start gap-4 p-6 rounded-2xl bg-[#8B1A1A] hover:bg-[#6f1414] text-amber-50 transition-colors";
+          return a.link.startsWith("/") ? <Link key={a.key} to={a.link} className={cls} data-testid={`action-${a.key}`}>{inside}</Link>
+            : <a key={a.key} href={a.link} className={cls} {...(/^http/i.test(a.link) ? { target: "_blank", rel: "noopener noreferrer" } : {})} data-testid={`action-${a.key}`}>{inside}</a>;
+        })}
+      </div>
+    </section>
+  );
+};
 
 export default function MagazinePage() {
   const [issues, setIssues] = useState(null);
@@ -25,6 +53,8 @@ export default function MagazinePage() {
       <PageHeader eyebrow="DIGITAL MAGAZINE" title={MAG_NAME}
         subtitle="Stories, people and businesses from the Indian community of Greater Dayton."
         image="https://images.unsplash.com/photo-1467810563316-b5476525c0f9?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" />
+
+      <Actions />
 
       {!issues ? (
         <div className="py-24 flex justify-center"><Loader2 className="w-7 h-7 text-[#8B1A1A] animate-spin" /></div>

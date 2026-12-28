@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import CrudPage from "./CrudPage";
 import { apiClient, thumbUrl, fullOnError } from "../api/client";
 import { useToast } from "../hooks/use-toast";
 import { PaymentBadge, PaymentSelect } from "./PaymentStatus";
 import StripeActions from "./StripeActions";
-import { Copy } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy } from "lucide-react";
+import GalleryAlbums from "./GalleryAlbums";
 import { useAdminAuth } from "../api/AdminAuthContext";
 
 const DuplicateEventButton = ({ row, reload }) => {
@@ -95,6 +96,7 @@ export const ExecTeamAdmin = () => (
       { key: "image_url", label: "Photo", render: (r) => <img src={r.image_url} loading="lazy" decoding="async" alt="" className="w-12 h-12 rounded-full object-cover" /> },
       { key: "name", label: "Name" },
       { key: "role", label: "Role" },
+      { key: "serving_since", label: "Since" },
       { key: "order", label: "Order" },
       { key: "active", label: "Active", render: (r) => r.active ? "✓" : "✕" },
     ]}
@@ -102,6 +104,7 @@ export const ExecTeamAdmin = () => (
       { key: "name", label: "Name", type: "text", required: true },
       { key: "role", label: "Role/Title", type: "text", required: true },
       { key: "image_url", label: "Photo", type: "image" },
+      { key: "serving_since", label: "Serving since (year)", type: "number", placeholder: "2015", hint: "First year on the Executive Committee, not the start of the current role. Empty: nothing is shown." },
       { key: "bio", label: "Bio", type: "textarea" },
       { key: "order", label: "Display Order", type: "number", default: 100 },
       { key: "active", label: "Active", type: "checkbox", default: true },
@@ -109,7 +112,9 @@ export const ExecTeamAdmin = () => (
 );
 
 export const GalleryAdmin = () => (
-  <CrudPage title="Gallery" endpoint="gallery"
+  <>
+  <GalleryAlbums />
+  <CrudPage title="Photos" endpoint="gallery"
     columns={[
       { key: "image_url", label: "Image", render: (r) => <img src={thumbUrl(r.image_url, "m")} onError={fullOnError(r.image_url)} loading="lazy" decoding="async" alt="" className="w-16 h-16 rounded object-cover" /> },
       { key: "title", label: "Title" },
@@ -118,28 +123,65 @@ export const GalleryAdmin = () => (
     fields={[
       { key: "title", label: "Title", type: "text", required: true },
       { key: "image_url", label: "Image", type: "image", required: true },
-      { key: "album", label: "Album", type: "text", default: "General" },
+      { key: "album", label: "Album", type: "text", default: "General", hint: "Photos with the same album name are shown together" },
     ]} />
+  </>
 );
 
-export const SponsorsAdmin = () => (
-  <CrudPage title="Sponsors" endpoint="sponsors"
-    columns={[
-      { key: "logo_url", label: "Logo", render: (r) => r.logo_url ? <img src={r.logo_url} loading="lazy" decoding="async" alt="" className="w-14 h-14 rounded object-contain bg-white border" /> : <div className="w-14 h-14 bg-stone-100 rounded" /> },
-      { key: "name", label: "Name" },
-      { key: "tier", label: "Tier" },
-      { key: "expires_at", label: "Expires", render: (r) => r.expires_at ? new Date(r.expires_at).toLocaleDateString() : <span className="text-stone-400 text-xs">manual</span> },
-      { key: "active", label: "Active", render: (r) => r.active ? "✓" : "✕" },
-    ]}
-    fields={[
-      { key: "name", label: "Name", type: "text", required: true },
-      { key: "logo_url", label: "Logo", type: "image" },
-      { key: "tier", label: "Tier", type: "select", options: ["Platinum", "Gold", "Silver", "Bronze"], default: "Bronze" },
-      { key: "website", label: "Website", type: "text" },
-      { key: "order", label: "Order", type: "number", default: 100 },
-      { key: "active", label: "Active", type: "checkbox", default: true },
-    ]} />
-);
+const SPONSOR_STATE = { live: ["Live", "text-green-800"], scheduled: ["Starts later", "text-sky-800"], expired: ["Ended", "text-stone-600"], hidden: ["Not published", "text-stone-600"] };
+
+export const SponsorsAdmin = () => {
+  const { toast } = useToast();
+  const [tiers, setTiers] = useState(["Platinum", "Gold", "Silver", "Bronze"]);
+  useEffect(() => { apiClient.get("/admin/sponsorship-plans").then((r) => setTiers((t) => [...new Set([...t, ...r.data.map((p) => p.name)])])).catch(() => {}); }, []);
+  // Order counts within a tier; the tiers themselves run from Platinum down
+  const shift = async (row, d, reload, items) => {
+    const same = items.filter((s) => s.tier === row.tier).map((s) => s.id);
+    const i = same.indexOf(row.id);
+    [same[i], same[i + d]] = [same[i + d], same[i]];
+    try { await apiClient.post("/admin/sponsors/order", { ids: same }); reload(); } catch (e) { toast({ title: "Couldn't change the order", description: e.response?.data?.detail || e.message }); }
+  };
+  const publish = async (row, reload) => {
+    try { await apiClient.put(`/admin/sponsors/${row.id}`, { active: !row.active }); toast({ title: row.active ? "Taken off the site" : "Published" }); reload(); } catch (e) { toast({ title: "Couldn't save", description: e.response?.data?.detail || e.message }); }
+  };
+  const day = (d) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00`).toLocaleDateString() : "");
+  return (
+    <CrudPage title="Sponsors" endpoint="sponsors"
+      description={<>Everything here feeds the Sponsor Directory and the home page. Sponsors who pay online are added by themselves. Past sponsors stay in this list. <a href="/sponsorship/sponsor-directory?preview=1" target="_blank" rel="noopener noreferrer" className="text-[#8B1A1A] underline" data-testid="sponsors-preview">Preview the directory</a>, including sponsors that aren't public yet.</>}
+      columns={[
+        { key: "logo_url", label: "Logo", render: (r) => r.logo_url ? <img src={r.logo_url} loading="lazy" decoding="async" alt="" className="w-14 h-14 rounded object-contain bg-white border" /> : <div className="w-14 h-14 bg-stone-100 rounded" /> },
+        { key: "name", label: "Name", render: (r) => <><div className="font-medium text-stone-900">{r.name}</div>{r.category && <div className="text-xs text-stone-500">{r.category}</div>}</> },
+        { key: "tier", label: "Tier" },
+        { key: "expires_at", label: "Dates", render: (r) => (r.start_date || r.expires_at ? <span className="text-xs whitespace-nowrap">{day(r.start_date)}{r.expires_at ? ` to ${day(r.expires_at)}` : " on"}</span> : <span className="text-stone-500 text-xs">No dates</span>) },
+        { key: "_state", label: "Status", render: (r) => { const [t, c] = SPONSOR_STATE[r._state] || SPONSOR_STATE.hidden; return <span className={`text-xs font-medium ${c}`}>{t}</span>; } },
+      ]}
+      extraActions={(row, reload, items) => {
+        const same = items.filter((s) => s.tier === row.tier);
+        const i = same.findIndex((s) => s.id === row.id);
+        return (
+          <>
+            <button onClick={() => shift(row, -1, reload, items)} disabled={i === 0} className="p-1.5 text-stone-500 hover:text-[#8B1A1A] disabled:opacity-30" aria-label={`Move ${row.name} up`} title="Move up in its tier"><ArrowUp className="w-4 h-4" /></button>
+            <button onClick={() => shift(row, 1, reload, items)} disabled={i === same.length - 1} className="p-1.5 text-stone-500 hover:text-[#8B1A1A] disabled:opacity-30" aria-label={`Move ${row.name} down`} title="Move down in its tier"><ArrowDown className="w-4 h-4" /></button>
+            <button onClick={() => publish(row, reload)} className="ml-1 px-2 py-1 border border-stone-200 rounded text-xs hover:border-[#8B1A1A]">{row.active ? "Unpublish" : "Publish"}</button>
+          </>
+        );
+      }}
+      fields={[
+        { key: "name", label: "Name", type: "text", required: true },
+        { key: "logo_url", label: "Logo", type: "image" },
+        { key: "tier", label: "Tier", type: "select", options: tiers, default: "Bronze" },
+        { key: "category", label: "Category", type: "text", placeholder: "Restaurant" },
+        { key: "description", label: "Short description", type: "textarea", hint: "Up to 600 letters" },
+        { key: "website", label: "Website", type: "text" },
+        { key: "email", label: "Public email", type: "text", hint: "Anyone can see this in the directory" },
+        { key: "phone", label: "Public phone", type: "text", hint: "Anyone can see this in the directory" },
+        { key: "start_date", label: "Start date", type: "date", hint: "Empty: shows as soon as it's published" },
+        { key: "expires_at", label: "End date", type: "date" },
+        { key: "auto_hide", label: "After the end date", type: "checkbox", default: true, hint: "Hide automatically" },
+        { key: "active", label: "Published", type: "checkbox", default: true, hint: "Show on the public site" },
+      ]} />
+  );
+};
 
 export const DonorsAdmin = () => (
   <CrudPage title="Donors Directory" endpoint="donors"
@@ -172,22 +214,43 @@ export const PastPresidentsAdmin = () => (
     ]} />
 );
 
-export const AwardeesAdmin = () => (
-  <CrudPage title="Awardees" description="Community Service Awards & DIFI Awards" endpoint="awardees"
-    columns={[
-      { key: "year", label: "Year" },
-      { key: "name", label: "Name / Title" },
-      { key: "type", label: "Type", render: (r) => <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-xs">{r.type === 'difi' ? 'DIFI' : 'Community'}</span> },
-      { key: "contribution", label: "Detail" },
-    ]}
-    fields={[
-      { key: "year", label: "Year", type: "number", required: true },
-      { key: "name", label: "Name/Title", type: "text", required: true },
-      { key: "contribution", label: "Contribution/Description", type: "textarea" },
-      { key: "type", label: "Type", type: "select", options: [{ label: "Community Service", value: "community" }, { label: "DIFI Award", value: "difi" }], default: "community", required: true },
-      { key: "order", label: "Order", type: "number", default: 0 },
-    ]} />
-);
+const missingYears = (years) => {
+  const out = [];
+  for (let y = Math.min(...years); y < new Date().getFullYear(); y += 1) if (!years.includes(y)) out.push(y);
+  const runs = [];
+  out.forEach((y) => { const r = runs[runs.length - 1]; if (r && r[1] === y - 1) r[1] = y; else runs.push([y, y]); });
+  return runs.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)).join(", ");
+};
+
+export const AwardeesAdmin = () => {
+  const [items, setItems] = useState([]);
+  const shown = items.filter((a) => a.type !== "difi" && a.published !== false);
+  const years = [...new Set(shown.map((a) => a.year))];
+  const notes = shown.filter((a) => a.review_note).length;
+  return (
+    <CrudPage title="Awards" endpoint="awardees" onItems={setItems}
+      description={<>Community Service Awards appear in the <a href="/about/community-service-awardees" target="_blank" rel="noopener noreferrer" className="text-[#8B1A1A] underline">Hall of Honor</a>.
+        {years.length > 0 && <span className="block mt-1.5" data-testid="awards-summary">{shown.length} published recognitions in {years.length} years.{missingYears(years) && ` No records for ${missingYears(years)}.`}{notes > 0 && ` ${notes} ${notes === 1 ? "name has" : "names have"} a question to check: search for “confirm”.`}</span>}</>}
+      columns={[
+        { key: "year", label: "Year" },
+        { key: "name", label: "Name", render: (r) => <><div className="font-medium text-stone-900">{r.name}</div>{r.posthumous && <div className="text-xs text-stone-500">Posthumous</div>}{r.review_note && <div className="text-xs text-amber-800 max-w-sm">{r.review_note}</div>}</> },
+        { key: "type", label: "Type", render: (r) => <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-xs whitespace-nowrap">{r.type === "difi" ? "DIFI" : "Community"}</span> },
+        { key: "contribution", label: "Description" },
+        { key: "published", label: "Status", render: (r) => (r.published !== false ? <span className="text-green-800 text-xs">Published</span> : <span className="text-stone-600 text-xs">Not published</span>) },
+      ]}
+      fields={[
+        { key: "name", label: "Recipient's name", type: "text", required: true },
+        { key: "year", label: "Award year", type: "number", required: true },
+        { key: "contribution", label: "Description", type: "textarea", hint: "What the award recognized" },
+        { key: "photo_url", label: "Photo", type: "image" },
+        { key: "posthumous", label: "Posthumous", type: "checkbox", hint: "Awarded after the person passed away" },
+        { key: "published", label: "Published", type: "checkbox", default: true, hint: "Show in the Hall of Honor" },
+        { key: "type", label: "Type", type: "select", options: [{ label: "Community Service", value: "community" }, { label: "DIFI Award", value: "difi" }], default: "community", required: true },
+        { key: "order", label: "Order within the year", type: "number", default: 100 },
+        { key: "review_note", label: "Note for admins", type: "textarea", rows: 2, hint: "Never shown to visitors. Clear it once the question is settled." },
+      ]} />
+  );
+};
 
 export const TaxReturnsAdmin = () => (
   <CrudPage title="Tax Returns" endpoint="tax-returns"
@@ -372,7 +435,7 @@ const SponsorPerkSummary = ({ plan }) => {
 };
 
 export const SponsorshipPlansAdmin = () => (
-  <CrudPage title="Sponsorship Plans" description="Annual sponsorship levels and prices shown on the Become a Sponsor page." endpoint="sponsorship-plans"
+  <CrudPage title="Sponsorship Plans" description="Sponsorship levels, prices and ticket perks. Changes here are public straight away; to prepare new prices first, use Become a Sponsor." endpoint="sponsorship-plans"
     columns={[
       { key: "name", label: "Level" },
       { key: "price", label: "Price", render: (r) => `$${Number(r.price || 0).toLocaleString()}` },
@@ -549,37 +612,12 @@ export const SiteStatsAdmin = () => (
     fields={[
       { key: "label", label: "Label", type: "text", required: true, placeholder: "Founded" },
       { key: "value", label: "Value", type: "text", required: true, placeholder: "1967" },
+      { key: "years_since", label: "Or count years since", type: "number", placeholder: "1967", hint: "Shows the number of years since then and goes up by itself every January. Empty: shows the value above." },
       { key: "order", label: "Order", type: "number", default: 100 },
       { key: "active", label: "Active", type: "checkbox", default: true },
     ]} />
 );
 
-
-export const EventCategoriesAdmin = () => (
-  <CrudPage title="Event Categories" description="The signature program cards on the homepage and the category landing pages." endpoint="event-categories"
-    columns={[
-      { key: "image_url", label: "Image", render: (r) => r.image_url ? <img src={r.image_url} loading="lazy" decoding="async" alt="" className="w-14 h-14 rounded object-cover" /> : <div className="w-14 h-14 bg-stone-100 rounded" /> },
-      { key: "name", label: "Name" },
-      { key: "slug", label: "Slug" },
-      { key: "tagline", label: "Tagline" },
-      { key: "order", label: "Order" },
-      { key: "active", label: "Active", render: (r) => r.active ? "✓" : "✕" },
-    ]}
-    fields={[
-      { key: "name", label: "Name", type: "text", required: true, placeholder: "Diwali" },
-      { key: "slug", label: "Slug", type: "text", required: true, placeholder: "diwali", hint: "URL path: /events/{slug}" },
-      { key: "tagline", label: "Tagline", type: "text", placeholder: "Festival of Lights" },
-      { key: "description", label: "Short Description", type: "textarea", rows: 2 },
-      { key: "image_url", label: "Image", type: "image" },
-      { key: "color", label: "Accent Color (hex)", type: "text", default: "#8B1A1A" },
-      { key: "long_description", label: "Long Description (category page)", type: "textarea", rows: 5 },
-      { key: "highlights", label: "Highlights (one per line)", type: "tags" },
-      { key: "venue", label: "Typical Venue", type: "text" },
-      { key: "typical_timing", label: "Typical Timing", type: "text", placeholder: "Annual — November" },
-      { key: "order", label: "Order", type: "number", default: 100 },
-      { key: "active", label: "Active", type: "checkbox", default: true },
-    ]} />
-);
 
 export const DIFIAwardsAdmin = () => (
   <CrudPage title="DIFI Awards" description="Awards received by ICGD at the Dayton International Festival." endpoint="difi-awards"

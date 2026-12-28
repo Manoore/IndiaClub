@@ -37,6 +37,8 @@ AREA_PREFIXES = [
     ("/ticket-orders", ["tickets"]),
     ("/event-registrations", ["events", "tickets"]),
     ("/event-categories", ["events"]),
+    ("/page-content/become-sponsor", ["sponsors"]),
+    ("/page-content", ["events"]),
     ("/events", ["events"]),
     ("/sponsorships", ["sponsors"]),
     ("/sponsorship-plans", ["sponsors"]),
@@ -60,6 +62,7 @@ AREA_PREFIXES = [
     ("/news", ["content"]),
     ("/exec-team", ["content"]),
     ("/gallery", ["content"]),
+    ("/gallery-albums", ["content"]),
     ("/programs", ["content"]),
     ("/past-presidents", ["content"]),
     ("/awardees", ["content"]),
@@ -71,6 +74,8 @@ AREA_PREFIXES = [
     ("/businesses", ["content"]),
     ("/magazine-issues", ["content"]),
     ("/magazine-articles", ["content"]),
+    ("/magazine-actions", ["content"]),
+    ("/magazine-submissions", ["content"]),
     ("/contact-messages", ["content"]),
     # Images and PDFs for any screen an editor can manage
     ("/files", ["content", "events", "sponsors", "members"]),
@@ -149,8 +154,8 @@ async def allowed_event_ids(user: dict) -> Optional[set]:
 
 
 async def _check_event_scope(rel: str, cats: list, method: str = "GET"):
-    if (rel == "/event-categories" or rel.startswith("/event-categories/")) and method != "GET":
-        raise HTTPException(403, "Your role can't change the club's event categories")
+    if rel.startswith(("/event-categories", "/page-content/event")) and method != "GET":
+        raise HTTPException(403, "Your role can't change the club's event pages")
     m = re.match(r"^/events/([^/]+)", rel)
     if m and m.group(1) not in ("pricing-preview",):
         e = await db.events.find_one({"id": m.group(1)}, {"category": 1})

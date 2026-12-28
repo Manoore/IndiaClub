@@ -5,6 +5,8 @@ import { Heart, DollarSign, Building2, Users, ArrowRight, Check, Loader2, CheckC
 import { useToast } from "../hooks/use-toast";
 import PaymentMethodPicker, { startCardPayment } from "../components/PaymentMethodPicker";
 import { apiClient, absoluteUrl } from "../api/client";
+import usePageContent, { usePreview } from "../api/usePageContent";
+import { PreviewBar, RichText, SectionGrid } from "../components/PageSections";
 import Honeypot, { HONEYPOT_FIELD } from "../components/Honeypot";
 
 const TIER_COLORS = { Platinum: "#6B7280", Gold: "#C9A961", Silver: "#9CA3AF", Bronze: "#A16207" };
@@ -37,7 +39,8 @@ const Hub = () => (
 
 const EMPTY_SPONSOR = { company: "", contact_name: "", email: "", phone: "", website: "", message: "", logo_url: "", payment_method: "stripe", renewal: false };
 
-const BecomeSponsor = () => {
+// The packages and sign-up form. Everything around it is written in Admin > Become a Sponsor.
+const SponsorSignup = ({ title, html, preview, packages }) => {
   const [plans, setPlans] = useState(null);
   const [plan, setPlan] = useState(null);
   const [form, setForm] = useState(EMPTY_SPONSOR);
@@ -49,8 +52,9 @@ const BecomeSponsor = () => {
   const cls = "w-full px-4 py-3 border border-stone-200 rounded-md outline-none focus:border-[#8B1A1A]";
 
   useEffect(() => {
+    if (packages) { setPlans(packages); return; }
     apiClient.get("/sponsorship-plans").then((r) => setPlans(r.data)).catch(() => setPlans([]));
-  }, []);
+  }, [packages]);
 
   const uploadLogo = async (file) => {
     if (!file) return;
@@ -70,6 +74,7 @@ const BecomeSponsor = () => {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (preview) { toast({ title: "This is a preview", description: "The form works once the page is published." }); return; }
     if (!plan) { toast({ title: "Pick a sponsorship level first" }); return; }
     setSubmitting(true);
     try {
@@ -111,8 +116,9 @@ const BecomeSponsor = () => {
   }
 
   return (
-    <section className="py-20 bg-cream">
+    <section className="py-16 bg-cream">
       <div className="max-w-7xl mx-auto px-6">
+        {title && <h2 className="font-display text-4xl text-[#8B1A1A] text-center mb-8">{title}</h2>}
         {!plans ? (
           <div className="py-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-[#8B1A1A]" /></div>
         ) : (
@@ -134,7 +140,7 @@ const BecomeSponsor = () => {
         <form onSubmit={submit} className="relative max-w-xl mx-auto bg-white p-7 rounded-2xl border border-amber-100" data-testid="sponsor-form">
           <Honeypot value={hp} onChange={setHp} />
           <h3 className="font-display text-2xl text-[#8B1A1A] mb-1">{plan ? `Sponsor as ${plan.name} — $${Number(plan.price).toLocaleString()}` : "Choose a level above"}</h3>
-          <p className="text-stone-600 mb-5">Annual sponsorships run through December 31.</p>
+          <RichText html={html} className="mb-5" />
           <div className="space-y-3">
             <label className="flex items-center gap-2 text-sm text-stone-700">
               <input type="checkbox" checked={form.renewal} onChange={(e) => setForm({ ...form, renewal: e.target.checked })} className="accent-[#8B1A1A]" data-testid="sponsor-renewal" />
@@ -174,19 +180,62 @@ const BecomeSponsor = () => {
   );
 };
 
+const BecomeSponsor = () => {
+  const { page, loading, preview } = usePageContent("become-sponsor", "become-sponsor");
+  if (loading) return <div className="min-h-[60vh] bg-cream flex items-center justify-center"><Loader2 className="w-7 h-7 animate-spin text-[#8B1A1A]" aria-label="Loading" /></div>;
+  if (!page) return <section className="bg-cream min-h-[55vh] px-6 py-24 text-center"><h1 className="font-display text-4xl text-[#8B1A1A]">This page isn't available</h1><p className="mt-3 text-stone-600">Please <Link to="/contact" className="text-[#8B1A1A] underline">contact us</Link> about sponsorship.</p></section>;
+  const parts = [];
+  page.sections.forEach((s) => {
+    const last = parts[parts.length - 1];
+    if (s.type === "packages") parts.push({ signup: s });
+    else if (last?.sections) last.sections.push(s);
+    else parts.push({ sections: [s] });
+  });
+  return (
+    <>
+      {preview && <PreviewBar />}
+      <PageHeader eyebrow={page.eyebrow} title={page.title} subtitle={page.subtitle} image={absoluteUrl(page.image_url)} />
+      {parts.map((p, i) => (p.signup
+        ? <SponsorSignup key={p.signup.id} title={p.signup.title} html={p.signup.html} preview={preview} packages={page.packages} />
+        : <section key={i} className="py-16 bg-deepcream"><SectionGrid sections={p.sections} /></section>))}
+    </>
+  );
+};
+
+const SponsorCard = ({ s }) => {
+  const contact = s.description || s.category || s.email || s.phone;
+  const logo = s.logo_url
+    ? <img src={absoluteUrl(s.logo_url)} alt="" className="max-h-16 max-w-full object-contain" onError={(e) => (e.target.style.display = "none")} />
+    : <Building2 className="w-8 h-8 text-stone-300" />;
+  return (
+    <div className={`bg-white border border-amber-100 rounded-xl p-5 flex flex-col items-center text-center card-hover ${contact ? "col-span-2" : "justify-center min-h-36"}`} data-testid={`sponsor-${s.id}`}>
+      {s._state && s._state !== "live" && <span className="mb-2 text-xs font-medium bg-amber-200 text-stone-900 rounded-full px-2.5 py-0.5">Not public ({s._state})</span>}
+      <div className="h-16 flex items-center justify-center mb-2">{logo}</div>
+      {s.website ? <a href={s.website} target="_blank" rel="noopener noreferrer" className="font-medium text-stone-900 hover:text-[#8B1A1A] underline-offset-2 hover:underline break-words max-w-full">{s.name}</a> : <div className="font-medium text-stone-900 break-words max-w-full">{s.name}</div>}
+      {s.category && <div className="text-xs text-[#A8530F] mt-0.5">{s.category}</div>}
+      {s.description && <p className="text-sm text-stone-600 mt-2 whitespace-pre-line">{s.description}</p>}
+      {(s.phone || s.email) && <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+        {s.phone && <a href={`tel:${s.phone.replace(/[^\d+]/g, "")}`} className="text-[#8B1A1A] hover:underline">{s.phone}</a>}
+        {s.email && <a href={`mailto:${s.email}`} className="text-[#8B1A1A] hover:underline break-all">{s.email}</a>}
+      </div>}
+    </div>
+  );
+};
+
 const SponsorDirectory = () => {
+  const preview = usePreview();
   const [sponsors, setSponsors] = useState([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    apiClient.get("/sponsors")
+    apiClient.get(preview ? "/admin/sponsors" : "/sponsors")
       .then((r) => setSponsors(Array.isArray(r.data) ? r.data : []))
       .catch(() => setSponsors([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [preview]);
 
   // Group sponsors by tier for visual prominence
   const byTier = useMemo(() => {
-    const order = TIER_ORDER;
+    const order = [...TIER_ORDER, ...new Set(sponsors.map((s) => s.tier || "Bronze").filter((t) => !TIER_ORDER.includes(t)))];
     const groups = {};
     sponsors.forEach((s) => {
       const t = s.tier || "Bronze";
@@ -202,7 +251,7 @@ const SponsorDirectory = () => {
     return (
       <section className="py-20 bg-cream">
         <div className="max-w-4xl mx-auto px-6 text-center text-stone-500 border border-dashed border-stone-300 rounded-xl py-12" data-testid="sponsor-directory-empty">
-          We're proud to grow our sponsor family. Admin can add sponsors in Admin → Sponsors.
+          We're proud to grow our sponsor family. <Link to="/sponsorship/become-sponsor" className="text-[#8B1A1A] underline">Become a sponsor</Link>
         </div>
       </section>
     );
@@ -218,12 +267,7 @@ const SponsorDirectory = () => {
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
               {g.items.map((s) => (
-                <a key={s.id} href={s.website || "#"} target={s.website ? "_blank" : undefined} rel="noreferrer" className="bg-white border border-amber-100 rounded-xl p-5 h-36 flex flex-col items-center justify-center card-hover" data-testid={`sponsor-${s.id}`}>
-                  {s.logo_url
-                    ? <img src={s.logo_url} alt={s.name} className="max-h-16 max-w-full object-contain mb-2" onError={(e) => (e.target.style.display = "none")} />
-                    : <Building2 className="w-8 h-8 text-stone-300 mb-2" />}
-                  <div className="text-xs text-stone-700 text-center">{s.name}</div>
-                </a>
+                <SponsorCard key={s.id} s={s} />
               ))}
             </div>
           </div>
@@ -302,7 +346,7 @@ const Donate = () => {
         <div className="lg:col-span-2">
           <div className="font-cinzel text-xs tracking-[0.22em] text-[#E07A1F]">DONATE TO OWN A PLACE</div>
           <h2 className="font-display text-3xl text-[#8B1A1A] mt-2 mb-4">Help us build a permanent home</h2>
-          <p className="text-stone-700 leading-relaxed mb-4">For 58 years we've been running around venues to serve our community. With your generosity, we'll soon have a permanent home for events, classes and gatherings.</p>
+          <p className="text-stone-700 leading-relaxed mb-4">For {new Date().getFullYear() - 1967} years we've been running around venues to serve our community. With your generosity, we'll soon have a permanent home for events, classes and gatherings.</p>
           <ul className="space-y-2 text-sm text-stone-700">
             <li className="flex gap-2"><Check className="w-4 h-4 text-[#8B1A1A] mt-1" /> Tax-deductible. EIN 31-1184659.</li>
             <li className="flex gap-2"><Check className="w-4 h-4 text-[#8B1A1A] mt-1" /> 100% of contributions fund community programs.</li>
@@ -416,7 +460,6 @@ export default function SponsorshipPage() {
   const { sub } = useParams();
   const headers = {
     undefined: { eyebrow: "PARTNERSHIPS", title: "Sponsorship & Donations", subtitle: "Help us serve the Indian community of Greater Dayton.", image: "https://images.unsplash.com/photo-1467810563316-b5476525c0f9?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
-    "become-sponsor": { eyebrow: "PARTNER WITH US", title: "Become a Sponsor", subtitle: "Reach 1000+ Indian-American families across Greater Dayton.", image: "https://images.unsplash.com/photo-1716714620140-9ed26b67e900?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     "sponsor-directory": { eyebrow: "OUR PARTNERS", title: "Sponsor Directory", image: "https://images.unsplash.com/photo-1716714607603-8aa6a2f16d84?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     donate: { eyebrow: "DONATE", title: "Donate to India Club", subtitle: "Tax-deductible. 501(c)(3) charity.", image: "https://images.unsplash.com/photo-1605302977140-6572a4421aef?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
     "donors-directory": { eyebrow: "WITH GRATITUDE", title: "Our Donors", image: "https://images.unsplash.com/photo-1468234847176-28606331216a?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600" },
@@ -424,12 +467,12 @@ export default function SponsorshipPage() {
   const h = headers[sub] || headers[undefined];
   const render = () => {
     switch (sub) {
-      case "become-sponsor": return <BecomeSponsor />;
       case "sponsor-directory": return <SponsorDirectory />;
       case "donate": return <Donate />;
       case "donors-directory": return <DonorsDirectory />;
       default: return <Hub />;
     }
   };
+  if (sub === "become-sponsor") return <BecomeSponsor />;
   return (<><PageHeader {...h} />{render()}</>);
 }

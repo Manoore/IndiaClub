@@ -3,6 +3,9 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { ForgotPasswordPage } from "../pages/PasswordPages";
 import { useAdminAuth } from "../api/AdminAuthContext";
 import AdminLayout from "./AdminLayout";
+import EventPagesAdmin from "./EventPagesAdmin";
+import PageEditor from "./PageEditor";
+import { MagazineActionsAdmin, MagazineSubmissionsAdmin } from "./MagazineActionsAdmin";
 import Dashboard from "./Dashboard";
 import AdminLogin from "./AdminLogin";
 import AdminSettings from "./AdminSettings";
@@ -24,7 +27,7 @@ import {
   MembershipPlansAdmin, MembershipAppsAdmin, SubscribersAdmin, ContactInboxAdmin,
   DonationsAdmin, SponsorInquiriesAdmin, EventRegistrationsAdmin, PerksAdmin,
   HeroSlidesAdmin, FeatureHighlightsAdmin, TestimonialsAdmin, SiteStatsAdmin,
-  EventCategoriesAdmin, DIFIAwardsAdmin, ConstitutionAdmin, SponsorshipPlansAdmin, BusinessesAdmin,
+  DIFIAwardsAdmin, ConstitutionAdmin, SponsorshipPlansAdmin, BusinessesAdmin,
 } from "./AdminPages";
 
 const Protected = ({ children }) => {
@@ -86,7 +89,11 @@ export default function AdminRoutes() {
       <Route path="feature-highlights" element={<Protected><FeatureHighlightsAdmin /></Protected>} />
       <Route path="testimonials" element={<Protected><TestimonialsAdmin /></Protected>} />
       <Route path="site-stats" element={<Protected><SiteStatsAdmin /></Protected>} />
-      <Route path="event-categories" element={<Protected><EventCategoriesAdmin /></Protected>} />
+      <Route path="event-categories" element={<Protected><EventPagesAdmin /></Protected>} />
+      <Route path="event-categories/:id" element={<Protected><PageEditor kind="event" /></Protected>} />
+      <Route path="become-sponsor" element={<Protected><PageEditor kind="become-sponsor" /></Protected>} />
+      <Route path="magazine-buttons" element={<Protected><MagazineActionsAdmin /></Protected>} />
+      <Route path="magazine-submissions" element={<Protected><MagazineSubmissionsAdmin /></Protected>} />
       <Route path="difi-awards" element={<Protected><DIFIAwardsAdmin /></Protected>} />
       <Route path="constitution" element={<Protected><ConstitutionAdmin /></Protected>} />
     </Routes>

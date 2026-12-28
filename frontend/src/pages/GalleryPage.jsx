@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import { apiClient, thumbUrl, fullOnError } from "../api/client";
 import { X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
@@ -9,7 +10,11 @@ export default function GalleryPage() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState(null);
-  const [album, setAlbum] = useState("All");
+  const [info, setInfo] = useState([]); // titles and years of published albums, newest first
+  // The chosen album is in the address, so other pages can link straight to it
+  const [params, setParams] = useSearchParams();
+  const album = params.get("album") || "All";
+  const setAlbum = (a) => setParams(a === "All" ? {} : { album: a });
   const [shown, setShown] = useState(PAGE);
 
   useEffect(() => {
@@ -19,13 +24,13 @@ export default function GalleryPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const albums = useMemo(() => {
-    const set = new Set(items.map((g) => g.album || "General"));
-    return ["All", ...Array.from(set).sort()];
-  }, [items]);
+  useEffect(() => { apiClient.get("/gallery/albums").then((r) => setInfo(r.data || [])).catch(() => {}); }, []);
+
+  const albums = ["All", ...info.map((a) => a.name)];
+  const nameOf = (n) => { const a = info.find((x) => x.name === n); return a ? `${a.title}${a.year && !a.title.includes(String(a.year)) ? ` ${a.year}` : ""}` : n; };
 
   const filtered = useMemo(() => album === "All" ? items : items.filter((g) => (g.album || "General") === album), [items, album]);
-  useEffect(() => setShown(PAGE), [album]);
+  useEffect(() => { setShown(PAGE); setActive(null); }, [album]);
   const next = () => setActive((i) => (i + 1) % filtered.length);
   const prev = () => setActive((i) => (i - 1 + filtered.length) % filtered.length);
 
@@ -44,7 +49,7 @@ export default function GalleryPage() {
                   className={`px-4 py-1.5 rounded-full text-xs font-medium transition border ${album === a ? "bg-[#8B1A1A] text-amber-50 border-[#8B1A1A]" : "bg-white text-stone-600 border-stone-200 hover:border-[#8B1A1A]"}`}
                   data-testid={`gallery-album-${a}`}
                 >
-                  {a}
+                  {a === "All" ? a : nameOf(a)}
                 </button>
               ))}
             </div>
@@ -53,7 +58,7 @@ export default function GalleryPage() {
             <div className="flex justify-center py-20"><Loader2 className="w-7 h-7 text-[#8B1A1A] animate-spin" /></div>
           ) : filtered.length === 0 ? (
             <div className="text-center py-20 text-stone-500 border border-dashed border-stone-300 rounded-xl" data-testid="gallery-empty">
-              No photos in this album yet. Admin can add them in Admin → Gallery.
+              {album === "All" ? "Photos will appear here soon." : <>This album isn't available. <button type="button" onClick={() => setAlbum("All")} className="text-[#8B1A1A] underline">See all photos</button></>}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" data-testid="gallery-grid">
@@ -87,7 +92,7 @@ export default function GalleryPage() {
           <div className="max-w-5xl max-h-[85vh] mx-6" onClick={(e) => e.stopPropagation()}>
             <img src={filtered[active].image_url} alt={filtered[active].title} className="max-h-[80vh] mx-auto object-contain rounded-lg" />
             <div className="text-center text-amber-100 mt-4 font-display text-xl">{filtered[active].title}</div>
-            {filtered[active].album && <div className="text-center text-amber-200/70 text-xs font-cinzel tracking-[0.22em] mt-1">{filtered[active].album.toUpperCase()}</div>}
+            {filtered[active].album && <div className="text-center text-amber-200/70 text-xs font-cinzel tracking-[0.22em] mt-1">{nameOf(filtered[active].album).toUpperCase()}</div>}
           </div>
         </div>
       )}

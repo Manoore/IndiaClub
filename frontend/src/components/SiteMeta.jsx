@@ -22,7 +22,8 @@ const SECTIONS = {
 };
 const DEFAULT_DESCRIPTION = "India Club of Greater Dayton — celebrating Indian heritage, culture and community in Dayton, Ohio since 1967.";
 
-const humanize = (slug) => slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const NAMES = { "community-service-awardees": "Hall of Honor", "become-sponsor": "Become a Sponsor", difi: "DIFI" };
+const humanize = (slug) => NAMES[slug] || slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 const setMeta = (name, content) => {
   let el = document.querySelector(`meta[name="${name}"]`);

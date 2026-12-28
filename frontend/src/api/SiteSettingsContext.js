@@ -15,7 +15,7 @@ const DEFAULTS = {
   home_hero_eyebrow: "SINCE 1967",
   home_hero_title: "India Club of Greater Dayton",
   home_hero_subtitle:
-    "A vibrant home for 1000+ Indian-American families — celebrating heritage, culture and community for 58 years and counting.",
+    `A vibrant home for 1000+ Indian-American families — celebrating heritage, culture and community for ${new Date().getFullYear() - 1967} years and counting.`,
   home_hero_cta_primary: "Become a Member",
   home_hero_cta_secondary: "Explore Events",
   home_hero_image: "",
@@ -23,8 +23,8 @@ const DEFAULTS = {
   home_stat_1_label: "Founded",
   home_stat_2_value: "1000+",
   home_stat_2_label: "Families",
-  home_stat_3_value: "40+",
-  home_stat_3_label: "Events / Year",
+  home_stat_3_value: "One",
+  home_stat_3_label: "United Community",
   home_why_join_title: "Why join India Club?",
   home_why_join_text:
     "Members enjoy discounted tickets to all our cultural events, voting rights at the AGM, a quarterly newsletter, and the unmatched joy of belonging to a 1000+ family Indian community in the heart of Ohio.",

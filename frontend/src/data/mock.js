@@ -14,7 +14,7 @@ export const NAV = [
       { label: "Nonprofit Determination", to: "/about/nonprofit" },
       { label: "Tax Returns", to: "/about/tax-returns" },
       { label: "Past Presidents", to: "/about/past-presidents" },
-      { label: "Community Service Awardees", to: "/about/community-service-awardees" },
+      { label: "Community Service Hall of Honor", to: "/about/community-service-awardees" },
       { label: "DIFI Awards Received", to: "/about/difi-awards" },
       { label: "Executive Committee", to: "/about/executive-committee" },
       { label: "Contact Us", to: "/contact" },

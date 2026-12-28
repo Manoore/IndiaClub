@@ -23,6 +23,7 @@ import ClassifiedPostPage from "./pages/ClassifiedPostPage";
 import BusinessDirectoryPage from "./pages/BusinessDirectoryPage";
 import BusinessPage from "./pages/BusinessPage";
 import MagazinePage from "./pages/MagazinePage";
+import MagazineFormPage from "./pages/MagazineFormPage";
 import MagazineIssuePage from "./pages/MagazineIssuePage";
 import MagazineArticlePage from "./pages/MagazineArticlePage";
 import GalleryPage from "./pages/GalleryPage";
@@ -95,6 +96,7 @@ function AppRoutes() {
         <Route path="/business-directory" element={<BusinessDirectoryPage />} />
         <Route path="/business/:slug" element={<BusinessPage />} />
         <Route path="/magazine" element={<MagazinePage />} />
+        <Route path="/magazine/form/:kind" element={<MagazineFormPage />} />
         <Route path="/magazine/article/:slug" element={<MagazineArticlePage />} />
         <Route path="/magazine/:slug" element={<MagazineIssuePage />} />
         <Route path="/gallery" element={<GalleryPage />} />
