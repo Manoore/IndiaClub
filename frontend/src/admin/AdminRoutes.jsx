@@ -5,6 +5,7 @@ import { useAdminAuth } from "../api/AdminAuthContext";
 import AdminLayout from "./AdminLayout";
 import EventPagesAdmin from "./EventPagesAdmin";
 import PageEditor from "./PageEditor";
+import OldSiteAdmin from "./OldSiteAdmin";
 import { MagazineActionsAdmin, MagazineSubmissionsAdmin } from "./MagazineActionsAdmin";
 import Dashboard from "./Dashboard";
 import AdminLogin from "./AdminLogin";
@@ -92,6 +93,7 @@ export default function AdminRoutes() {
       <Route path="event-categories" element={<Protected><EventPagesAdmin /></Protected>} />
       <Route path="event-categories/:id" element={<Protected><PageEditor kind="event" /></Protected>} />
       <Route path="become-sponsor" element={<Protected><PageEditor kind="become-sponsor" /></Protected>} />
+      <Route path="old-site" element={<Protected><OldSiteAdmin /></Protected>} />
       <Route path="magazine-buttons" element={<Protected><MagazineActionsAdmin /></Protected>} />
       <Route path="magazine-submissions" element={<Protected><MagazineSubmissionsAdmin /></Protected>} />
       <Route path="difi-awards" element={<Protected><DIFIAwardsAdmin /></Protected>} />

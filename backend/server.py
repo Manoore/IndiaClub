@@ -63,6 +63,7 @@ from emailer import email_ready, message, send_email
 from site_pages import (PROGRAMS, TAX_RETURNS, apply_december_feedback, apply_december_highlights, file_is_restricted, hidden_paths, require_published,
                         router as site_pages_router, without_hidden_links)
 from page_content import public_router as pages_router, admin_router as page_admin_router, event_menu
+from old_site import admin_router as old_site_router
 from gallery_albums import public_router as gallery_router, admin_router as gallery_admin_router
 from hall_of_honor import router as awards_router, ensure_hall_of_honor
 from magazine_actions import public_router as magazine_actions_router, admin_router as magazine_actions_admin_router
@@ -1189,6 +1190,7 @@ app.include_router(pages_router)
 app.include_router(page_admin_router)
 app.include_router(gallery_router)
 app.include_router(gallery_admin_router)
+app.include_router(old_site_router)
 app.include_router(awards_router)
 app.include_router(magazine_router)
 app.include_router(community_admin_router)

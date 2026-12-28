@@ -276,3 +276,12 @@ def test_sponsor_order_within_tier(admin_h):  # noqa: F811
     finally:
         for i in ids:
             requests.delete(f"{API}/admin/sponsors/{i}", headers=admin_h, timeout=20)
+
+
+def test_old_site_records_are_for_webmasters(admin_h):  # noqa: F811
+    d = get("admin/old-site", admin_h)
+    assert all(k["kept"] == k["current"] == sum(o["count"] for o in k["outcomes"]) for k in d["kinds"])
+    get("admin/old-site/tickets", admin_h)
+    get("admin/old-site/passwords", admin_h, 404)
+    for path in ("admin/old-site", "admin/old-site/users"):
+        get(path, None, 401)

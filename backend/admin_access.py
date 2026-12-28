@@ -27,6 +27,7 @@ ROLES = {k: {**v, "event_categories": [], "hidden": False, "edited": False} for 
 # First matching prefix wins (paths are relative to /api/admin)
 AREA_PREFIXES = [
     ("/users", ["users"]),
+    ("/old-site", ["users"]),
     ("/members", ["members"]),
     ("/family-members", ["members"]),
     ("/perks", ["members"]),
