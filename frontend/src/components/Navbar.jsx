@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Menu, X, ChevronDown, Phone, Mail, LogIn, LogOut, User, Heart } from "lucide-react";
 import { useNav } from "./PageGuard";
+import { useSiteSettings } from "../api/SiteSettingsContext";
 import { Button } from "./ui/button";
 import { useMemberAuth } from "../api/MemberAuthContext";
 import useMembershipCta from "./useMembershipCta";
@@ -15,6 +16,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const cta = useMembershipCta("Join Us");
   const nav = useNav();
+  const { contact_phone } = useSiteSettings();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -33,7 +35,7 @@ export default function Navbar() {
       <div className="hidden md:block bg-[#8B1A1A] text-amber-50 text-xs">
         <div className="max-w-7xl mx-auto px-6 py-2 flex items-center justify-between">
           <div className="flex items-center gap-5">
-            <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> (937) 314-8870</span>
+            <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> {contact_phone}</span>
             <span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> contact@indiaclubdayton.org</span>
           </div>
           <div className="flex items-center gap-4">
@@ -160,7 +162,7 @@ export default function Navbar() {
               <li className="pt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-stone-600">
                 <Link to="/sponsorship/donate" className="flex items-center gap-1 py-1.5 hover:text-[#8B1A1A]"><Heart className="w-3.5 h-3.5" /> Donate</Link>
                 <Link to="/sponsorship/become-sponsor" className="py-1.5 hover:text-[#8B1A1A]">Advertise With Us</Link>
-                <span className="py-1.5 flex items-center gap-1"><Phone className="w-3.5 h-3.5" /> (937) 314-8870</span>
+                <span className="py-1.5 flex items-center gap-1"><Phone className="w-3.5 h-3.5" /> {contact_phone}</span>
               </li>
               <li>
                 <Link to={cta.to} className="block mt-4 text-center bg-[#8B1A1A] text-amber-50 py-2 rounded-md">{cta.label}</Link>

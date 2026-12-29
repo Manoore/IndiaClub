@@ -366,7 +366,7 @@ class SiteSettings(BaseModel):
     # General
     site_name: str = "India Club of Greater Dayton"
     contact_email: str = "contact@indiaclubdayton.org"
-    contact_phone: str = "(937) 314-8870"
+    contact_phone: str = "(937) 242-0531"
     contact_address: str = "Dayton, OH"
     social_facebook: Optional[str] = ""
     social_twitter: Optional[str] = ""

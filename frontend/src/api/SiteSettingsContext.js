@@ -6,7 +6,7 @@ import { apiClient } from "./client";
 const DEFAULTS = {
   site_name: "India Club of Greater Dayton",
   contact_email: "contact@indiaclubdayton.org",
-  contact_phone: "(937) 314-8870",
+  contact_phone: "(937) 242-0531",
   contact_address: "Dayton, OH",
   social_facebook: "",
   social_twitter: "",
@@ -39,6 +39,12 @@ const DEFAULTS = {
   hidden_pages: ["/programs", "/about/tax-returns", "/membership/honorary"],
 };
 
+// "(937) 2420531" and "9372420531" both show as "(937) 242-0531"; anything else is left as typed
+const phone = (p) => {
+  const m = (p || "").replace(/\D/g, "").match(/^1?(\d{3})(\d{3})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : p;
+};
+
 const SiteSettingsContext = createContext({ settings: DEFAULTS, loading: true });
 
 export const SiteSettingsProvider = ({ children }) => {
@@ -52,7 +58,7 @@ export const SiteSettingsProvider = ({ children }) => {
       .then((r) => {
         if (mounted && r.data) {
           // Merge with defaults so missing fields don't blow up
-          setSettings({ ...DEFAULTS, ...r.data });
+          setSettings({ ...DEFAULTS, ...r.data, contact_phone: phone(r.data.contact_phone || DEFAULTS.contact_phone) });
         }
       })
       .catch(() => {
